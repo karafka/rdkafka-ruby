@@ -31,9 +31,7 @@ module Rdkafka
       statistics_callback = Rdkafka::Config.statistics_callback
 
       if statistics_callback
-        # librdkafka can report two brokers under one name (e.g. "localhost:9093/bootstrap").
-        # json 3.x raises on a duplicate key unless allowed; the last value wins, as in json 2.x
-        stats = JSON.parse(json, allow_duplicate_key: true)
+        stats = JSON.parse(json, **STATS_JSON_PARSE_OPTIONS)
 
         # If user requested statistics callbacks, we can use the statistics data to get the
         # partitions count for each topic when this data is published. That way we do not have

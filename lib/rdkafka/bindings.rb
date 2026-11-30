@@ -85,6 +85,16 @@ module Rdkafka
 
     EMPTY_HASH = {}.freeze
 
+    # librdkafka can report two brokers under one name (e.g. "localhost:9093/bootstrap").
+    # json 3.x raises on a duplicate key unless allowed; the last value wins, as in json 2.x.
+    # The `allow_duplicate_key` parse option exists from json 2.13.0 (which only warns), so we
+    # pass it only where it is known
+    STATS_JSON_PARSE_OPTIONS = if Gem::Version.new(JSON::VERSION) >= Gem::Version.new("2.13.0")
+      { allow_duplicate_key: true }.freeze
+    else
+      EMPTY_HASH
+    end
+
     # FFI struct for size_t pointer wrapper
     class SizePtr < FFI::Struct
       layout :value, :size_t

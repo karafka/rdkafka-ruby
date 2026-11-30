@@ -226,6 +226,10 @@ jobs:
             bundle exec ruby "$file" || exit 1;
           done
 
+      - name: Run pristine integration specs (compiled flow)
+        continue-on-error: ${{ matrix.continue-on-error || false }}
+        run: bin/integrations_pristine
+
   specs_precompiled:
     timeout-minutes: 60
     needs: build_precompiled

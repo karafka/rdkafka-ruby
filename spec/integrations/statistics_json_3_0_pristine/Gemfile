@@ -1,0 +1,6 @@
+# frozen_string_literal: true
+
+source "https://rubygems.org"
+
+gem "json", "3.0.0"
+gem "karafka-rdkafka", path: ENV.fetch("RDKAFKA_GEM_DIR")

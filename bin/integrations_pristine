@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+
+# Runs the integration specs that need their own gems. Each spec/integrations/*_pristine directory
+# is self-contained: it holds a Gemfile that loads this gem from RDKAFKA_GEM_DIR and its specs.
+# The directory is copied to a temp dir, so the bundle and its lock file do not pollute the repo,
+# and each spec runs there with `bundle exec`, outside of any outer bundle.
+#
+# Usage: bin/integrations_pristine [spec/integrations/<name>_pristine ...]
+
+set -euo pipefail
+
+root_dir="$(cd "$(dirname "$0")/.." && pwd)"
+
+if [ "$#" -gt 0 ]; then
+  scenario_dirs=("$@")
+else
+  scenario_dirs=("$root_dir"/spec/integrations/*_pristine)
+fi
+
+unset BUNDLE_GEMFILE BUNDLE_BIN_PATH RUBYOPT RUBYLIB
+
+# Skip a scenario dir without specs instead of running the literal glob
+shopt -s nullglob
+
+temp_dir=""
+trap '[ -n "$temp_dir" ] && rm -rf "$temp_dir"' EXIT
+
+for scenario_dir in "${scenario_dirs[@]}"; do
+  scenario_dir="$(cd "$scenario_dir" && pwd)"
+  specs=("$scenario_dir"/*_spec.rb)
+
+  if [ "${#specs[@]}" -eq 0 ]; then
+    echo "Skipping ${scenario_dir#"$root_dir"/}: no specs"
+    continue
+  fi
+
+  temp_dir="$(mktemp -d)"
+  cp -R "$scenario_dir/." "$temp_dir"
+
+  (
+    cd "$temp_dir"
+    export RDKAFKA_GEM_DIR="$root_dir"
+    export BUNDLE_GEMFILE="$temp_dir/Gemfile"
+    bundle install --quiet
+
+    for spec in "${specs[@]}"; do
+      echo "Running ${scenario_dir#"$root_dir"/}/$(basename "$spec") with Ruby $(ruby -e 'print RUBY_VERSION')"
+      bundle exec ruby "$(basename "$spec")"
+    done
+  )
+
+  rm -rf "$temp_dir"
+  temp_dir=""
+done

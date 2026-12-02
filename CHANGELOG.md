@@ -1,6 +1,7 @@
 # Rdkafka Changelog
 
 ## 0.32.4 (Unreleased)
+- [Maintenance] Run CI on Ruby `4.1.0-preview1`.
 - [Fix] Stop `close` from hanging when a callback on the polling thread (a delivery report, the oauthbearer token refresh) uses the client while `close` runs.
 
 ## 0.32.3 (2026-11-30)

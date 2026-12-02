@@ -11,6 +11,8 @@ $VERBOSE = true
 
 Warning.process do |warning|
   next unless warning.include?(Dir.pwd)
+  # Ignore warnings from gems vendored into the project (e.g. bundle path vendor/bundle in CI)
+  next if warning.include?("/vendor/bundle/")
   # Allow OpenStruct usage only in specs
   next if warning.include?("OpenStruct use") && warning.include?("_spec")
 

@@ -13,16 +13,16 @@
 # Triggering `leader_not_available` from a real broker is timing dependent (it happens during
 # leader election), so we deterministically force the parse step to raise it twice per call while
 # letting the REAL `rd_kafka_metadata` allocate a struct on each of the three attempts. We then
-# hammer the path and assert RSS stays flat. RSS is read from /proc on Linux; on platforms
-# without /proc the path is still exercised (no crash) but growth is not asserted. On JRuby RSS
-# follows the JVM heap, so instead we assert that every successful `rd_kafka_metadata` has a
-# matching `rd_kafka_metadata_destroy`.
+# hammer the path and assert that every successful `rd_kafka_metadata` has a matching
+# `rd_kafka_metadata_destroy`. Counting the calls is exact on every Ruby, unlike RSS: Ruby
+# 4.1.0-preview1 keeps ~3 MB of extra heap pages after this loop with no leak (live objects and
+# native calls stay balanced), which an RSS ceiling cannot tell apart from a leak.
 #
 # Requires a running Kafka broker at localhost:9092.
 #
 # Exit codes:
-# - 0: no significant memory growth (or growth not measurable on this platform)
-# - 1: RSS grew, or on JRuby the native allocations and releases do not balance (leak still present)
+# - 0: every native metadata struct was destroyed
+# - 1: the native allocations and releases do not balance (leak still present)
 
 require "rdkafka"
 require_relative "support/native_call_counter"
@@ -30,10 +30,8 @@ require_relative "support/native_call_counter"
 $stdout.sync = true
 
 # rd_kafka_metadata returns an error code and allocates the struct only when it is 0
-if defined?(JRUBY_VERSION)
-  NativeCallCounter.watch(:rd_kafka_metadata, &:zero?)
-  NativeCallCounter.watch(:rd_kafka_metadata_destroy)
-end
+NativeCallCounter.watch(:rd_kafka_metadata, &:zero?)
+NativeCallCounter.watch(:rd_kafka_metadata_destroy)
 
 BOOTSTRAP = "localhost:9092"
 TOPIC = "metadata-retry-leak-probe"
@@ -55,12 +53,6 @@ module ForceMetadataRetry
 end
 Rdkafka::Metadata.prepend(ForceMetadataRetry)
 
-def rss_kb
-  File.read("/proc/self/status")[/VmRSS:\s+(\d+)/, 1].to_i
-end
-
-measurable = File.exist?("/proc/self/status")
-
 admin = Rdkafka::Config.new("bootstrap.servers": BOOTSTRAP).admin
 
 # Each call retries twice (allocating a real struct per attempt) before the real parse runs; the
@@ -72,39 +64,21 @@ rescue Rdkafka::RdkafkaError
   nil
 end
 
-# Warm up so the broker connection is established and the malloc arena / Ruby heap settle.
+# Warm up so the broker connection is established before counting
 2_000.times { probe(admin) }
-GC.start
 NativeCallCounter.reset
-before = measurable ? rss_kb : 0
 
 ITERATIONS.times { probe(admin) }
 
-GC.start
-after = measurable ? rss_kb : 0
 admin.close
 
-if defined?(JRUBY_VERSION)
-  allocated = NativeCallCounter.count(:rd_kafka_metadata)
-  released = NativeCallCounter.count(:rd_kafka_metadata_destroy)
-  puts "Native metadata structs after #{ITERATIONS} retried fetches: #{allocated} allocated, #{released} destroyed"
+allocated = NativeCallCounter.count(:rd_kafka_metadata)
+released = NativeCallCounter.count(:rd_kafka_metadata_destroy)
+puts "Native metadata structs after #{ITERATIONS} retried fetches: #{allocated} allocated, #{released} destroyed"
 
-  unless NativeCallCounter.balanced?(:rd_kafka_metadata, :rd_kafka_metadata_destroy)
-    warn "FAIL: #{allocated} metadata structs allocated but #{released} destroyed - metadata struct still leaks"
-    exit(1)
-  end
-elsif measurable
-  delta = after - before
-  puts "RSS delta after #{ITERATIONS} retried metadata fetches: #{delta} KB"
-
-  # When fixed this is essentially zero. Leaking two structs per call is ~10 MB at this iteration
-  # count, so a 3 MB ceiling separates the two cleanly.
-  if delta > 3_000
-    warn "FAIL: RSS grew #{delta} KB over #{ITERATIONS} retried fetches - metadata struct still leaks"
-    exit(1)
-  end
-else
-  puts "RSS not measurable on this platform; exercised #{ITERATIONS} retried fetches without crashing"
+unless NativeCallCounter.balanced?(:rd_kafka_metadata, :rd_kafka_metadata_destroy)
+  warn "FAIL: #{allocated} metadata structs allocated but #{released} destroyed - metadata struct still leaks"
+  exit(1)
 end
 
 puts "PASS: retried metadata fetch did not leak the native metadata struct"

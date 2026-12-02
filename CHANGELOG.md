@@ -1,5 +1,8 @@
 # Rdkafka Changelog
 
+## 0.32.4 (Unreleased)
+- [Fix] Stop `close` from hanging when a callback on the polling thread (a delivery report, the oauthbearer token refresh) uses the client while `close` runs.
+
 ## 0.32.3 (2026-11-30)
 - **[Feature]** Add `#on_offsets_commit_succeeded(list)` to the offset commit listener, called only for a successful commit, and `#offsets_commit_succeeded_listened?` to skip it per commit. For `commit(nil)` the list has every assigned partition (nil offset where nothing was committed).
 - [Enhancement] Bump the bundled zstd to `1.6.0` for a security fix (CVE-2026-124851). Ported from rdkafka-ruby (#1129).

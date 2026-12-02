@@ -2,7 +2,7 @@
 
 module Rdkafka
   # Current rdkafka-ruby gem version
-  VERSION = "0.32.3"
+  VERSION = "0.32.4"
   # Target librdkafka version to be used
   LIBRDKAFKA_VERSION = "2.16.0"
   # SHA256 hash of the librdkafka source tarball for verification

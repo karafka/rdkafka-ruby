@@ -212,6 +212,24 @@ class MockCluster
     base_offset
   end
 
+  # Waits until the cluster received a tracked request of the given API
+  #
+  # @param api [Symbol] request API, a key of `API_KEYS`
+  # @param timeout_in_seconds [Numeric] how long to wait
+  # @return [Boolean] whether such a request arrived in time
+  # @raise [KeyError] when the API is unknown
+  def wait_for_request(api, timeout_in_seconds: 5)
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout_in_seconds
+
+    while Process.clock_gettime(Process::CLOCK_MONOTONIC) < deadline
+      return true unless request_timestamps(api).empty?
+
+      sleep(0.05)
+    end
+
+    false
+  end
+
   # @param settings [Hash] extra client settings
   # @return [Rdkafka::Config] client config pointing at this cluster
   def config(settings = {})

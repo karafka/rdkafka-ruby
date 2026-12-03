@@ -6,11 +6,7 @@ module Rdkafka
     include Helpers::OAuth
     include Helpers::Metadata
     include Helpers::ListOffsets
-
-    # Minimum number of tracked handles at which the resolved ones are pruned
-    HANDLES_PRUNE_MIN = 64
-
-    private_constant :HANDLES_PRUNE_MIN
+    include Helpers::HandleTracking
 
     class << self
       # Allows us to retrieve librdkafka errors with descriptions
@@ -60,12 +56,7 @@ module Rdkafka
     # @param native_kafka [NativeKafka] wrapper around the native Kafka handle
     def initialize(native_kafka)
       @native_kafka = native_kafka
-      # Handles of the operations started by this admin, failed on close when still unresolved
-      @handles = []
-      @handles_mutex = Mutex.new
-      # Size of `@handles` at which resolved handles are pruned, doubled from the live ones after
-      # each prune, so starting an operation stays O(1) amortized
-      @handles_prune_at = HANDLES_PRUNE_MIN
+      setup_handle_tracking
 
       # Makes sure, that native kafka gets closed before it gets GCed by Ruby
       ObjectSpace.define_finalizer(self, native_kafka.finalizer)
@@ -1680,37 +1671,6 @@ module Rdkafka
       return if response == Rdkafka::Bindings::RD_KAFKA_RESP_ERR_NO_ERROR
 
       raise RdkafkaError.new(response, broker_message: error_buffer.read_string)
-    end
-
-    # Registers the handle, so the background event callback can resolve it, and tracks it, so
-    # `#close` can fail it
-    #
-    # @param handle [AbstractHandle] handle of the started operation
-    def register_handle(handle)
-      handle.class.register(handle)
-
-      @handles_mutex.synchronize do
-        if @handles.size >= @handles_prune_at
-          @handles.select! { |tracked| AbstractHandle.registered?(tracked) }
-          @handles_prune_at = [@handles.size * 2, HANDLES_PRUNE_MIN].max
-        end
-
-        @handles << handle
-      end
-    end
-
-    # Fails with `destroy` the handles that are still unresolved once the native client is
-    # destroyed. librdkafka drops the result of a request that is in flight at destroy, so
-    # without this `#wait` on such a handle never returns.
-    def fail_unresolved_handles
-      handles = @handles_mutex.synchronize { @handles.slice!(0..) }
-
-      handles.each do |handle|
-        next unless handle.class.remove(handle.to_ptr.address)
-
-        handle[:response] = Rdkafka::Bindings::RD_KAFKA_RESP_ERR__DESTROY
-        handle.unlock
-      end
     end
 
     # Checks if the admin is closed and raises an error if so

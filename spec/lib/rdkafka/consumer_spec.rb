@@ -1300,6 +1300,32 @@ RSpec.describe Rdkafka::Consumer do
 
       expect(report.offsets.first[:offset]).to eq(1)
     end
+
+    context "when the request is never resolved" do
+      before { allow(Rdkafka::Bindings).to receive(:rd_kafka_ListOffsets) }
+
+      it "fails its handle with destroy on close" do
+        handle = consumer.list_offsets({ topic => [{ partition: 0, offset: :latest }] })
+        consumer.close
+
+        expect { handle.wait(max_wait_timeout_ms: 2_000) }
+          .to raise_error(Rdkafka::RdkafkaError) { |error| expect(error.code).to eq(:destroy) }
+      end
+    end
+
+    context "when the request was resolved but not waited for" do
+      it "keeps its result on close" do
+        producer.produce(topic: topic, payload: "p0a", partition: 0).wait
+
+        handle = consumer.list_offsets({ topic => [{ partition: 0, offset: :latest }] })
+        deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 15
+        sleep(0.01) while handle.pending? && Process.clock_gettime(Process::CLOCK_MONOTONIC) < deadline
+
+        consumer.close
+
+        expect(handle.wait(max_wait_timeout_ms: 2_000).offsets.first[:offset]).to eq(1)
+      end
+    end
   end
 
   describe "#cluster_id" do

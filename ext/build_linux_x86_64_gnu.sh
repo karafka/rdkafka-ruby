@@ -209,7 +209,7 @@ cd "$ZSTD_DIR"
 if [ ! -f "$ZSTD_PREFIX/lib/libzstd.a" ]; then
     log "Building ZStd..."
     make clean 2>/dev/null || true
-    make lib-mt CFLAGS="-fPIC" PREFIX="$ZSTD_PREFIX" -j$(get_cpu_count)
+    make lib-mt CFLAGS="-O3 -fPIC" PREFIX="$ZSTD_PREFIX" -j$(get_cpu_count)
     # Use standard install target - install-pc may not exist in all versions
     make install PREFIX="$ZSTD_PREFIX"
     log "ZStd built successfully"

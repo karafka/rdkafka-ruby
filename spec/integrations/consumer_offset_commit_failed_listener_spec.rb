@@ -25,8 +25,6 @@
 require "rdkafka"
 require "securerandom"
 
-$stdout.sync = true
-
 BOOTSTRAP = "localhost:9092"
 TOPIC = "it-offset-commit-failed-listener-#{SecureRandom.uuid}"
 MISSING_TOPIC = "it-offset-commit-failed-listener-missing-#{SecureRandom.uuid}"
@@ -100,10 +98,7 @@ begin
   deadline = now + TIMEOUT
   message = consumer.poll(100) while message.nil? && now < deadline
 
-  if message.nil?
-    warn "FAIL: no message consumed in #{TIMEOUT} s"
-    exit(1)
-  end
+  exit(1) if message.nil?
 
   # Assignment also converts a list, so count only from the commits on
   FromNativeTplCounter.count = 0
@@ -123,32 +118,18 @@ begin
   deadline = now + TIMEOUT
   consumer.poll(100) while listener.results.empty? && now < deadline
 
-  if listener.results.empty?
-    warn "FAIL: no failed commit reported in #{TIMEOUT} s"
-    exit(1)
-  end
+  exit(1) if listener.results.empty?
 
   error, list = listener.results.pop
   partition_errors = list.to_h.fetch(MISSING_TOPIC, []).map { |partition| Rdkafka::RdkafkaError.new(partition.err).code }
 
-  unless error.code == :unknown_topic_or_part && partition_errors == [:unknown_topic_or_part]
-    warn "FAIL: failed commit reported #{error.inspect} with partition errors #{partition_errors.inspect}"
-    exit(1)
-  end
+  exit(1) unless error.code == :unknown_topic_or_part && partition_errors == [:unknown_topic_or_part]
 
   # Results are served in order, so the other commits were served before the failed one
-  unless listener.results.empty?
-    warn "FAIL: also reported #{listener.results.pop.first.inspect}"
-    exit(1)
-  end
+  exit(1) unless listener.results.empty?
 
   # The list built for the reported failure is the only conversion
-  unless FromNativeTplCounter.count == 1
-    warn "FAIL: commit offsets were converted #{FromNativeTplCounter.count} times, expected 1"
-    exit(1)
-  end
-
-  puts "Failed async commit reported #{error.code}; successful and no_offset commits not reported"
+  exit(1) unless FromNativeTplCounter.count == 1
 ensure
   consumer.close
   producer.close
@@ -156,5 +137,4 @@ ensure
   admin.close
 end
 
-puts "PASS: only the failed commit was reported"
 exit(0)

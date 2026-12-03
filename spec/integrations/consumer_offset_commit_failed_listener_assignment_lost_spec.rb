@@ -21,8 +21,6 @@
 require "rdkafka"
 require "securerandom"
 
-$stdout.sync = true
-
 BOOTSTRAP = "localhost:9092"
 TOPIC = "it-offset-commit-failed-listener-lost-#{SecureRandom.uuid}"
 TIMEOUT = 30
@@ -59,10 +57,7 @@ def wait_for_failed_commit(consumer, listener)
     end
   end
 
-  if listener.results.empty?
-    warn "FAIL: no failed commit reported in #{TIMEOUT} s"
-    exit(1)
-  end
+  exit(1) if listener.results.empty?
 
   listener.results.pop
 end
@@ -107,10 +102,7 @@ begin
   deadline = now + TIMEOUT
   message = consumer.poll(100) while message.nil? && now < deadline
 
-  if message.nil?
-    warn "FAIL: no message consumed in #{TIMEOUT} s"
-    exit(1)
-  end
+  exit(1) if message.nil?
 
   # 1. Exceed the max poll interval, so the consumer leaves the group
   sleep((MAX_POLL_INTERVAL_MS / 1_000.0) + 3)
@@ -128,38 +120,20 @@ begin
     sync_error = e
   end
 
-  unless sync_error && LOST_ASSIGNMENT_CODES.include?(sync_error.code)
-    warn "FAIL: sync commit after losing the assignment gave #{sync_error.inspect}"
-    exit(1)
-  end
+  exit(1) unless sync_error && LOST_ASSIGNMENT_CODES.include?(sync_error.code)
 
   error, reported = wait_for_failed_commit(consumer, listener)
 
-  unless error.code == sync_error.code && partition_errors(reported) == [sync_error.code]
-    warn "FAIL: sync commit failed with #{sync_error.code}, but reported #{error.inspect} " \
-      "with partition errors #{partition_errors(reported).inspect}"
-    exit(1)
-  end
-
-  puts "Failed sync commit reported #{error.code}"
+  exit(1) unless error.code == sync_error.code && partition_errors(reported) == [sync_error.code]
 
   # 3. An async commit
   consumer.commit(list, true)
 
   error, reported = wait_for_failed_commit(consumer, listener)
 
-  unless LOST_ASSIGNMENT_CODES.include?(error.code) && partition_errors(reported) == [error.code]
-    warn "FAIL: async commit reported #{error.inspect} " \
-      "with partition errors #{partition_errors(reported).inspect}"
-    exit(1)
-  end
+  exit(1) unless LOST_ASSIGNMENT_CODES.include?(error.code) && partition_errors(reported) == [error.code]
 
-  puts "Failed async commit reported #{error.code}"
-
-  unless listener.results.empty?
-    warn "FAIL: also reported #{listener.results.pop.first.inspect}"
-    exit(1)
-  end
+  exit(1) unless listener.results.empty?
 ensure
   consumer.close
   producer.close
@@ -167,5 +141,4 @@ ensure
   admin.close
 end
 
-puts "PASS: commits after losing the assignment were reported"
 exit(0)

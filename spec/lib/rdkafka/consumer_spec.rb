@@ -462,14 +462,13 @@ RSpec.describe Rdkafka::Consumer do
 
     before do
       allow(native_kafka).to receive(:closed?).and_return(false)
-      allow(native_kafka).to receive(:synchronize).and_yield(inner)
+      allow(native_kafka).to receive(:close).and_yield(inner)
       allow(native_kafka).to receive(:with_inner).and_yield(inner)
-      allow(native_kafka).to receive(:close)
       allow(Rdkafka::Bindings).to receive_messages(rd_kafka_consumer_close: 0, rd_kafka_name: "rdkafka#consumer-1")
       allow(Rdkafka::Bindings).to receive(:rd_kafka_queue_destroy)
     end
 
-    it "closes the consumer, destroys the consumer queue, then closes the native client" do
+    it "closes the consumer and destroys the consumer queue while closing the native client" do
       queue = FFI::MemoryPointer.new(:int)
 
       described_class.finalizer(native_kafka, [queue]).call
@@ -491,7 +490,6 @@ RSpec.describe Rdkafka::Consumer do
 
       described_class.finalizer(native_kafka, [FFI::MemoryPointer.new(:int)]).call
 
-      expect(native_kafka).not_to have_received(:synchronize)
       expect(native_kafka).not_to have_received(:close)
     end
 
@@ -502,20 +500,27 @@ RSpec.describe Rdkafka::Consumer do
         allow(Rdkafka::Bindings).to receive(:rd_kafka_consumer_close).and_return(Rdkafka::Bindings::RD_KAFKA_RESP_ERR__DESTROY)
       end
 
-      it "reports the error after the close and before the native client is destroyed" do
+      it "reports the error while the handle is still alive, after the queue is destroyed" do
+        order = []
+        allow(native_kafka).to receive(:close) do |&block|
+          order << :closing
+          block.call(inner)
+          order << :destroyed
+        end
+
         Rdkafka::Config.error_callback = lambda do |error|
           expect(Rdkafka::Bindings).to have_received(:rd_kafka_queue_destroy)
-          expect(native_kafka).not_to have_received(:close)
+          order << :reported
           errors << error
         end
 
         described_class.finalizer(native_kafka, [FFI::MemoryPointer.new(:int)]).call
 
+        expect(order).to eq([:closing, :reported, :destroyed])
         expect(errors.size).to eq(1)
         expect(errors.first.code).to eq(:destroy)
         expect(errors.first.broker_message).to eq("Consumer close failed")
         expect(errors.first.instance_name).to eq("rdkafka#consumer-1")
-        expect(native_kafka).to have_received(:close)
       end
 
       it "reports through Bindings::ErrorCallback so a replaced callback gets the error" do

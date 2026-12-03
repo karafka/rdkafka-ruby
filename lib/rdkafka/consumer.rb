@@ -67,18 +67,18 @@ module Rdkafka
         proc do
           next if native_kafka.closed?
 
-          close_response = nil
-
-          native_kafka.synchronize do |inner|
+          # All of it has to happen inside `NativeKafka#close`, because that is the one path that
+          # also works when a GC finalizer runs in a trap context, where no mutex can be taken. The
+          # error is reported from inside the block because that is the last moment the handle is
+          # still alive to be reported through.
+          native_kafka.close do |inner|
             close_response = Rdkafka::Bindings.rd_kafka_consumer_close(inner)
 
             queue = queue_holder[0]
             Rdkafka::Bindings.rd_kafka_queue_destroy(queue) if queue
+
+            report_close_error(native_kafka, close_response)
           end
-
-          report_close_error(native_kafka, close_response)
-
-          native_kafka.close
         end
       end
 

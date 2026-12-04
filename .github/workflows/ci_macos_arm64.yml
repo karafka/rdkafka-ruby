@@ -68,6 +68,12 @@ jobs:
         with:
           ruby-version: ${{matrix.ruby}}
           bundler-cache: false
+      # The Confluent tarball is ~430MB, so it is cached instead of downloaded on every run
+      - name: Cache Confluent Community tarball
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: confluent-community-${{ env.CONFLUENT_VERSION }}.tar.gz
+          key: confluent-community-${{ runner.os }}-${{ env.CONFLUENT_VERSION }}
       - name: Install and Start Confluent Community Kafka (KRaft)
         run: |
           brew install openjdk@17
@@ -76,7 +82,9 @@ jobs:
 
           # Archive lives under the major.minor directory (e.g. 8.3 for 8.3.0), derived from the
           # full version so a Renovate version bump does not desync the download path
-          curl -O "https://packages.confluent.io/archive/${CONFLUENT_VERSION%.*}/confluent-community-${CONFLUENT_VERSION}.tar.gz"
+          if [ ! -f "confluent-community-${CONFLUENT_VERSION}.tar.gz" ]; then
+            curl -fsSL --retry 3 -O "https://packages.confluent.io/archive/${CONFLUENT_VERSION%.*}/confluent-community-${CONFLUENT_VERSION}.tar.gz"
+          fi
           tar -xzf "confluent-community-${CONFLUENT_VERSION}.tar.gz"
 
           export CONFLUENT_HOME="$(pwd)/confluent-${CONFLUENT_VERSION}"
@@ -229,6 +237,12 @@ jobs:
           brew install bash
           brew list krb5 &>/dev/null || brew install krb5
           echo "/opt/homebrew/bin" >> $GITHUB_PATH
+      # The Confluent tarball is ~430MB, so it is cached instead of downloaded on every run
+      - name: Cache Confluent Community tarball
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: confluent-community-${{ env.CONFLUENT_VERSION }}.tar.gz
+          key: confluent-community-${{ runner.os }}-${{ env.CONFLUENT_VERSION }}
       - name: Install and Start Confluent Community Kafka (KRaft)
         run: |
           brew install openjdk@17
@@ -237,7 +251,9 @@ jobs:
 
           # Archive lives under the major.minor directory (e.g. 8.3 for 8.3.0), derived from the
           # full version so a Renovate version bump does not desync the download path
-          curl -O "https://packages.confluent.io/archive/${CONFLUENT_VERSION%.*}/confluent-community-${CONFLUENT_VERSION}.tar.gz"
+          if [ ! -f "confluent-community-${CONFLUENT_VERSION}.tar.gz" ]; then
+            curl -fsSL --retry 3 -O "https://packages.confluent.io/archive/${CONFLUENT_VERSION%.*}/confluent-community-${CONFLUENT_VERSION}.tar.gz"
+          fi
           tar -xzf "confluent-community-${CONFLUENT_VERSION}.tar.gz"
 
           export CONFLUENT_HOME="$(pwd)/confluent-${CONFLUENT_VERSION}"

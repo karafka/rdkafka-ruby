@@ -232,7 +232,7 @@ jobs:
         run: |
           for file in $(ls spec/integrations/*_spec.rb); do
             echo "Running $file with Ruby ${{ matrix.ruby }}";
-            bundle exec ruby "$file" || exit 1;
+            timeout -k 30 300 bundle exec ruby "$file" || exit 1;
           done
 
   specs_precompiled:
@@ -343,7 +343,7 @@ jobs:
         run: |
           for file in $(ls spec/integrations/*_spec.rb); do
             echo "Running $file with Ruby ${{ matrix.ruby }} (precompiled)";
-            bundle exec ruby "$file" || exit 1;
+            timeout -k 30 300 bundle exec ruby "$file" || exit 1;
           done
 
   ci-success:

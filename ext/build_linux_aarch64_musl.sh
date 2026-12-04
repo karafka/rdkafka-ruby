@@ -26,6 +26,16 @@ secure_download() {
         return 0
     fi
 
+    # Prefer the tarball shipped in dist/, as build_common.sh does
+    local dist_file="$SCRIPT_DIR/../dist/$filename"
+
+    if [ -f "$dist_file" ]; then
+        log "Using distributed $filename from dist/"
+        cp "$dist_file" "$filename"
+        verify_checksum "$filename"
+        return 0
+    fi
+
     log "Downloading $filename from $url..."
 
     # Use platform-appropriate download command

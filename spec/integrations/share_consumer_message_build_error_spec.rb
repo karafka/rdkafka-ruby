@@ -30,7 +30,7 @@ TOPIC = "it-share-consumer-message-build-error-#{SecureRandom.uuid}"
 PARTITION = 1
 TIMEOUT = 30
 
-Record = Struct.new(:topic, :partition, :offset, keyword_init: true)
+Record = Struct.new(:topic, :partition, :offset)
 
 def now
   Process.clock_gettime(Process::CLOCK_MONOTONIC)

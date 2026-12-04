@@ -148,7 +148,7 @@ jobs:
           GITHUB_COVERAGE: ${{matrix.coverage}}
           RDKAFKA_EXT_PATH: ${{ github.workspace }}/ext
         run: |
-          bundle exec rspec
+          bundle exec rake test
 
       # SSL behaviour depends on the librdkafka build and the OS OpenSSL, which the Ubuntu version
       # covers. The Ruby version only passes config strings, so one Ruby per Ubuntu is enough.
@@ -159,7 +159,7 @@ jobs:
           RDKAFKA_EXT_PATH: ${{ github.workspace }}/ext
           KAFKA_SSL_ENABLED: "true"
         run: |
-          bundle exec rspec
+          bundle exec rake test
 
       - name: Verify Kafka warnings
         run: bin/verify_kafka_warnings
@@ -333,7 +333,7 @@ jobs:
           RDKAFKA_EXT_PATH: ${{ github.workspace }}/ext
           RDKAFKA_PRECOMPILED: "true"
         run: |
-          bundle exec rspec
+          bundle exec rake test
 
       - name: Verify Kafka warnings
         run: bin/verify_kafka_warnings

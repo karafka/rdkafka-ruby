@@ -207,7 +207,7 @@ jobs:
           set -e
           cd ext && bundle exec rake
           cd ..
-      # The main CI already runs spec/lib on every PR. What these SSL runs add is coverage of the
+      # The main CI already runs test/lib on every PR. What these SSL runs add is coverage of the
       # OS OpenSSL and SASL libraries, which change with system updates, not with PR code, so the
       # scheduled runs catch that and PRs do not wait for it.
       - name: Run all specs in SSL (compiled flow)
@@ -217,7 +217,7 @@ jobs:
           KAFKA_SSL_ENABLED: "true"
         continue-on-error: ${{ matrix.continue-on-error || false }}
         run: |
-          bundle exec rspec
+          bundle exec rake test
 
       - name: Verify Kafka warnings
         run: bin/verify_kafka_warnings
@@ -327,7 +327,7 @@ jobs:
           KAFKA_SSL_ENABLED: "true"
           RDKAFKA_PRECOMPILED: "true"
         run: |
-          bundle exec rspec
+          bundle exec rake test
 
       - name: Verify Kafka warnings
         run: bin/verify_kafka_warnings

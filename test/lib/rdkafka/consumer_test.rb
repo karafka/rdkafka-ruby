@@ -2694,48 +2694,46 @@ describe Rdkafka::Consumer do
       consumer.subscribe(topic)
       wait_for_assignment(consumer)
 
+      messages_count = 60
       messages_consumed = 0
       start_time = Time.now
       # `let` is not thread-safe, so the producer is built before the thread uses it
       producer
 
-      # Producer thread - sends message every second
+      # A fixed count, so a slow delivery on a loaded runner cannot lower the total. Sends are
+      # paced against the start time to keep production spread over the 60 seconds
       @producer_thread = Thread.new do
-        counter = 0
-        while !@stop_producing && Time.now - start_time < 60
+        messages_count.times do |counter|
+          break if @stop_producing
+
           producer.produce(
             topic: topic,
             payload: "payload #{counter}",
             key: "key #{counter}",
             partition: 0
           ).wait
-          counter += 1
-          sleep(1)
+
+          delay = start_time + counter + 1 - Time.now
+          sleep(delay) if delay.positive?
         end
       end
 
-      # Consumer loop. Keep polling until the producer is done AND the backlog is drained, so a
-      # slow rebalance or a slow broker does not clip the tail of messages produced near the 60s
-      # mark (which previously landed just under the threshold on loaded runners). Bounded well
-      # above 60s so a genuinely broken consumer still fails fast instead of hanging.
-      drain_deadline = start_time + 90
-      loop do
+      # Bounded above 60s so a broken consumer fails instead of hanging
+      drain_deadline = start_time + 80
+      while messages_consumed < messages_count && Time.now < drain_deadline
         message = consumer.poll(1000)
-        if message
-          assert_kind_of(Rdkafka::Consumer::Message, message)
-          assert_equal(topic, message.topic)
-          messages_consumed += 1
-          consumer.commit if messages_consumed % 10 == 0
-        end
+        next unless message
 
-        break if Time.now >= drain_deadline
-        # Once producing has stopped, a full poll timeout with no message means we are caught up.
-        break if !@producer_thread.alive? && message.nil?
+        assert_kind_of(Rdkafka::Consumer::Message, message)
+        assert_equal(topic, message.topic)
+        messages_consumed += 1
+        consumer.commit if messages_consumed % 10 == 0
       end
 
+      @stop_producing = true
       @producer_thread.join
 
-      assert_operator(messages_consumed, :>, 50) # Should consume most messages
+      assert_equal(messages_count, messages_consumed)
     end
   end
 

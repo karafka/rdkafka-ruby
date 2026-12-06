@@ -4,6 +4,7 @@
 - [Enhancement] Bump the bundled OpenSSL to `3.5.10` (LTS) for its security fixes. Ported from rdkafka-ruby (#1141).
 - [Enhancement] Build the bundled zstd with `-O3` in the glibc precompiled gems for faster zstd compression and decompression. Ported from rdkafka-ruby (#1147).
 - [Maintenance] Run CI on Ruby `4.1.0-preview1`.
+- [Maintenance] Always extract the bundled dependencies and librdkafka again from their tarballs when building the precompiled library, replacing any source directory left from an earlier build.
 - [Fix] Stop `close` from hanging when a callback on the polling thread (a delivery report, the oauthbearer token refresh) uses the client while `close` runs.
 - [Fix] Fail a `Consumer#list_offsets` whose request is in flight at `Consumer#close` with `destroy`, instead of leaving `wait` on its handle blocked until its timeout. Ported from rdkafka-ruby (#1144).
 - [Enhancement] Count operations of the thread that owns a native handle without the access mutex and without deferring interrupts, so consuming from a single thread no longer pays for `Thread.handle_interrupt` on every message. This takes the consume path below its pre-`0.32.0` cost. Handles with a background polling thread (producers and admin) and Rubies without a GVL are unchanged.

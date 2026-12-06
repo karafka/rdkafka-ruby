@@ -326,17 +326,24 @@ check_common_dependencies() {
     log "✅ Common build tools found"
 }
 
-# Function to extract tarball if directory doesn't exist
+# Function to extract tarball into a fresh directory, replacing any existing one
 extract_if_needed() {
     local tarball="$1"
     local expected_dir="$2"
 
-    if [ ! -d "$expected_dir" ]; then
-        log "Extracting $(basename "$tarball")..."
-        tar xzf "$tarball"
-    else
-        log "Directory $expected_dir already exists, skipping extraction"
+    case "$expected_dir" in
+        ""|.|..|/*|*..*)
+            error "Refusing to replace directory '$expected_dir' when extracting $(basename "$tarball")"
+            ;;
+    esac
+
+    if [ -e "$expected_dir" ] || [ -L "$expected_dir" ]; then
+        log "Removing existing $expected_dir before extraction"
+        rm -rf -- "$expected_dir"
     fi
+
+    log "Extracting $(basename "$tarball")..."
+    tar xzf "$tarball"
 }
 
 # Download URLs for dependencies

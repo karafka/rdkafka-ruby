@@ -389,8 +389,7 @@ export PATH="$BUILD_DIR/no-pkg-config:$PATH"
 log "pkg-config disabled - configure will use manual library detection only"
 
 # Extract librdkafka
-log "Extracting librdkafka..."
-tar xzf "$LIBRDKAFKA_TARBALL"
+extract_if_needed "$LIBRDKAFKA_TARBALL" "librdkafka-$LIBRDKAFKA_VERSION"
 cd "librdkafka-$LIBRDKAFKA_VERSION"
 
 # Fix permissions and apply patches

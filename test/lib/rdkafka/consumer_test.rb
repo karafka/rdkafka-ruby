@@ -2576,6 +2576,14 @@ describe Rdkafka::Consumer do
       assert_equal([], consumer.poll_batch(1000, max_items: 10))
     end
 
+    it "returns the same frozen empty array on every empty poll" do
+      first = consumer.poll_batch(1000, max_items: 10)
+
+      assert_empty(first)
+      assert_predicate(first, :frozen?)
+      assert_same(first, consumer.poll_batch(1000, max_items: 10))
+    end
+
     it "returns empty array if there are no messages" do
       consumer.subscribe(topic)
 
@@ -2804,6 +2812,14 @@ describe Rdkafka::Consumer do
   describe "#poll_batch_nb" do
     it "returns empty array if there is no subscription" do
       assert_equal([], consumer.poll_batch_nb(0, max_items: 10))
+    end
+
+    it "returns the same frozen empty array on every empty poll" do
+      first = consumer.poll_batch_nb(0, max_items: 10)
+
+      assert_empty(first)
+      assert_predicate(first, :frozen?)
+      assert_same(first, consumer.poll_batch_nb(0, max_items: 10))
     end
 
     it "returns empty array if there are no messages" do

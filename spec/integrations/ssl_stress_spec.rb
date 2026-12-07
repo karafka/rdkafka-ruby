@@ -23,6 +23,10 @@
 #   - Provide a minimal and repeatable reproducer when diagnosing OpenSSL-level SSL instability.
 #
 # In case of a failure, segfault will happen
+#
+# It stresses for up to 10 minutes outside of pull requests, so it runs past the default limit of
+# bin/integrations:
+# Timeout: 900
 
 require "rdkafka"
 require "socket"

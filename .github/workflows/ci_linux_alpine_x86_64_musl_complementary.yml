@@ -203,10 +203,7 @@ jobs:
               openssl version && \
               apk list --installed | grep -E "(openssl|cyrus-sasl|zstd|zlib)" && \
               echo "=== Running Integration Specs (Compiled) ===" && \
-              for file in $(ls spec/integrations/*_spec.rb); do \
-                echo "Running $file with Ruby ${{ matrix.ruby }} on Alpine ${{ matrix.alpine_version }}"; \
-                timeout -k 30 300 bundle exec ruby "$file" || exit 1; \
-              done'
+              bin/integrations'
 
   specs_precompiled:
     timeout-minutes: 60
@@ -301,10 +298,7 @@ jobs:
               bundle install && \
               apk list --installed | grep -E "(openssl|cyrus-sasl|zstd|zlib)" && \
               echo "=== Running Integration Specs (Precompiled) ===" && \
-              for file in $(ls spec/integrations/*_spec.rb); do \
-                echo "Running $file with Ruby ${{ matrix.ruby }} (precompiled)"; \
-                timeout -k 30 300 bundle exec ruby "$file" || exit 1; \
-              done'
+              bin/integrations'
 
   ci-success:
     name: CI Linux Complementary Alpine x86_64 musl Success

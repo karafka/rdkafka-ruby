@@ -272,10 +272,7 @@ jobs:
               openssl version && \
               dpkg -l | grep -E "(libssl|libsasl|libzstd|zlib)" && \
               echo "=== Running Integration Specs (Compiled) ===" && \
-              for file in $(ls spec/integrations/*_spec.rb); do \
-                echo "Running $file with Ruby ${{ matrix.ruby }} on ${{ matrix.debian }}"; \
-                timeout -k 30 300 bundle exec ruby "$file" || exit 1; \
-              done'
+              bin/integrations'
 
   specs_precompiled:
     timeout-minutes: 60
@@ -378,10 +375,7 @@ jobs:
               openssl version && \
               dpkg -l | grep -E "(libssl|libsasl|libzstd|zlib)" && \
               echo "=== Running Integration Specs (Precompiled) ===" && \
-              for file in $(ls spec/integrations/*_spec.rb); do \
-                echo "Running $file with Ruby ${{ matrix.ruby }} on ${{ matrix.debian }} (precompiled)"; \
-                timeout -k 30 300 bundle exec ruby "$file" || exit 1; \
-              done'
+              bin/integrations'
 
   ci-success:
     name: CI Linux Complementary Debian Multi-Version x86_64 GNU Success

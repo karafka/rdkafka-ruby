@@ -2143,6 +2143,136 @@ describe Rdkafka::Consumer do
       end
     end
 
+    context "with a listener for successful commits only" do
+      let(:listener) do
+        Struct.new(:results) do
+          def on_offsets_commit_succeeded(list)
+            results << [nil, list]
+          end
+        end.new(results)
+      end
+      let(:build_state) { { active: true, builds: 0 } }
+
+      after { build_state[:active] = false }
+
+      it "gets the offsets of a successful commit" do
+        consumer.commit(offsets_list(topic, 0 => 3), true)
+
+        error, list = wait_for_commit_result(consumer, results)
+
+        assert_nil(error)
+        assert_predicate(list, :frozen?)
+        assert_equal([3], list.to_h[topic].map(&:offset))
+      end
+
+      it "does not build the list of a failed commit or of a commit with nothing new" do
+        # Mocha has no call-through and the test reads the built list, so a prepended module
+        # counts the builds. It cannot be removed, so it counts only while this test runs.
+        state = build_state
+        Rdkafka::Consumer::TopicPartitionList.singleton_class.prepend(
+          Module.new do
+            define_method(:from_native_tpl) do |pointer|
+              state[:builds] += 1 if state[:active]
+
+              super(pointer)
+            end
+          end
+        )
+
+        consumer.commit(offsets_list(TestTopics.non_existing, 0 => 1), true)
+        consumer.commit(nil, true)
+        # Results are served in order, so the successful one comes after the other two
+        consumer.commit(offsets_list(topic, 0 => 1), true)
+
+        assert_equal([1], wait_for_commit_result(consumer, results).last.to_h[topic].map(&:offset))
+        assert_empty(results)
+        assert_equal(1, state[:builds])
+      end
+    end
+
+    context "with a listener for successful commits that does not want them now" do
+      let(:listener) do
+        Struct.new(:results) do
+          def offsets_commit_succeeded_listened?
+            false
+          end
+
+          def on_offsets_commit_succeeded(list)
+            results << list
+          end
+
+          def on_offsets_commit_failed(error, list)
+            results << error
+          end
+        end.new(results)
+      end
+
+      it "does not call it and does not build the list of a successful commit" do
+        builds = 0
+        # Mocha has no call-through. The test reads only the error, so a stand-in list is enough.
+        Rdkafka::Consumer::TopicPartitionList
+          .stubs(:from_native_tpl)
+          .with { builds += 1 }
+          .returns(Rdkafka::Consumer::TopicPartitionList.new)
+
+        consumer.commit(offsets_list(topic, 0 => 1), true)
+        # Results are served in order, so the failed one comes after the successful one
+        consumer.commit(offsets_list(TestTopics.non_existing, 0 => 1), true)
+
+        assert_equal(:unknown_topic_or_part, wait_for_commit_result(consumer, results).code)
+        assert_empty(results)
+        assert_equal(1, builds)
+      end
+    end
+
+    context "with a listener for successful commits that raises" do
+      let(:listener) do
+        Struct.new(:results) do
+          def on_offsets_commit_succeeded(list)
+            results << list
+            raise "boom"
+          end
+        end.new(results)
+      end
+
+      it "logs the exception and keeps polling" do
+        Rdkafka::Config.logger.stubs(:error)
+        Rdkafka::Config.logger.expects(:error).with("Unhandled exception: RuntimeError - boom").at_least_once
+
+        consumer.commit(offsets_list(topic, 0 => 1), true)
+
+        assert_equal([1], wait_for_commit_result(consumer, results).to_h[topic].map(&:offset))
+        consumer.poll(100)
+      end
+    end
+
+    context "with a listener whose check for successful commits raises" do
+      let(:listener) do
+        Struct.new(:results) do
+          def offsets_commit_succeeded_listened?
+            results << :checked
+            raise "boom"
+          end
+
+          def on_offsets_commit_succeeded(list)
+            results << list
+          end
+        end.new(results)
+      end
+
+      it "logs the exception, skips the commit and keeps polling" do
+        Rdkafka::Config.logger.stubs(:error)
+        Rdkafka::Config.logger.expects(:error).with("Unhandled exception: RuntimeError - boom").at_least_once
+
+        consumer.commit(offsets_list(topic, 0 => 1), true)
+
+        assert_equal(:checked, wait_for_commit_result(consumer, results))
+        consumer.poll(100)
+
+        assert_empty(results)
+      end
+    end
+
     context "with a listener for failed commits only that raises" do
       let(:listener) do
         Struct.new(:results) do

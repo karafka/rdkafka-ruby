@@ -59,6 +59,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - ruby: '4.1.0-preview1'
+            alpine_version: '3.24'
           - ruby: '4.0'
             alpine_version: '3.22'
           - ruby: '4.0'
@@ -80,6 +82,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+      - name: Remove Gemfile.lock for Ruby preview
+        if: contains(matrix.ruby, 'preview')
+        run: rm -f Gemfile.lock
 
       - name: Start Kafka with Docker Compose
         run: |
@@ -120,7 +125,7 @@ jobs:
               bundle install && \
               cd ext && bundle exec rake && \
               cd .. && \
-              bundle exec ruby -S rspec && bundle exec ruby -S rake test'
+              bundle exec ruby -S rake test'
 
       - name: Verify Kafka warnings
         run: bin/verify_kafka_warnings
@@ -171,6 +176,7 @@ jobs:
       fail-fast: false
       matrix:
         ruby:
+          - '4.1.0-preview1'
           - '4.0'
           - '3.4'
           - '3.3'
@@ -184,6 +190,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+      - name: Remove Gemfile.lock for Ruby preview
+        if: contains(matrix.ruby, 'preview')
+        run: rm -f Gemfile.lock
 
       - name: Download precompiled library
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -227,7 +236,7 @@ jobs:
             sh -c 'apk add --no-cache git build-base linux-headers bash && \
               git config --global --add safe.directory /workspace && \
               bundle config set --local path vendor/bundle && \
-              bundle install && bundle exec ruby -S rspec && bundle exec ruby -S rake test'
+              bundle install && bundle exec ruby -S rake test'
 
       - name: Verify Kafka warnings
         run: bin/verify_kafka_warnings

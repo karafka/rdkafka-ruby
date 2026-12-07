@@ -9,7 +9,7 @@ describe Rdkafka::Bindings do
 
   describe "glibc error handling" do
     it "raises LibraryLoadError when librdkafka needs a newer glibc" do
-      fixture = File.expand_path("../../../spec/fixtures/glibc_load_error.rb", __dir__)
+      fixture = File.expand_path("../../fixtures/glibc_load_error.rb", __dir__)
       output = IO.popen([RbConfig.ruby, "-Ilib", fixture], err: [:child, :out], &:read)
 
       assert_predicate($?, :success?, output)
@@ -282,6 +282,49 @@ describe Rdkafka::Bindings do
         Rdkafka::Bindings::StatsCallback.call(nil, json, json.bytesize, nil)
 
         assert_equal(2, Rdkafka::Producer.partition_count_cache.to_h.dig(topic_name, 1))
+      end
+
+      it "parses statistics with a duplicate broker name and keeps the last entry" do
+        json = '{"brokers":{"localhost:9093/bootstrap":{"nodeid":-1},' \
+          '"localhost:9093/bootstrap":{"nodeid":-2}}}'
+
+        assert_equal(
+          Rdkafka::Bindings::RD_KAFKA_RESP_ERR_NO_ERROR,
+          Rdkafka::Bindings::StatsCallback.call(nil, json, json.bytesize, nil)
+        )
+        assert_equal({ "brokers" => { "localhost:9093/bootstrap" => { "nodeid" => -2 } } }, $received_stats)
+      end
+    end
+
+    context "when the stats callback raises" do
+      before do
+        Rdkafka::Config.statistics_callback = ->(_stats) { raise "boom in stats callback" }
+      end
+
+      it "logs the error and returns 0 instead of raising" do
+        Rdkafka::Config.logger.expects(:error).with(
+          "Unhandled exception: RuntimeError - boom in stats callback"
+        )
+
+        assert_equal(
+          Rdkafka::Bindings::RD_KAFKA_RESP_ERR_NO_ERROR,
+          Rdkafka::Bindings::StatsCallback.call(nil, "{}", 2, nil)
+        )
+      end
+    end
+
+    context "when the statistics are not valid JSON" do
+      before do
+        Rdkafka::Config.statistics_callback = ->(_stats) {}
+      end
+
+      it "logs the parse error and returns 0 instead of raising" do
+        Rdkafka::Config.logger.expects(:error).with(regexp_matches(/\AUnhandled exception: JSON::ParserError - /))
+
+        assert_equal(
+          Rdkafka::Bindings::RD_KAFKA_RESP_ERR_NO_ERROR,
+          Rdkafka::Bindings::StatsCallback.call(nil, "{", 1, nil)
+        )
       end
     end
 

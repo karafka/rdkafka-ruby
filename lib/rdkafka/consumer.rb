@@ -16,6 +16,7 @@ module Rdkafka
     include Helpers::OAuth
     include Helpers::Metadata
     include Helpers::ListOffsets
+    include Helpers::HandleTracking
 
     # Reason passed to the error callback when closing the consumer fails
     CLOSE_ERROR_REASON = "Consumer close failed"
@@ -30,6 +31,13 @@ module Rdkafka
       @consumer_queue_holder = []
       # Set under the native access lock once `rd_kafka_consumer_close` ran
       @consumer_closed = false
+      setup_handle_tracking
+      # Set lazily, assigned here so that the lazy setters do not add object shapes
+      @name = nil
+      @isolation_level = nil
+      @consumer_queue = nil
+      @batch_buffer = nil
+      @batch_buffer_size = nil
 
       # Makes sure the consumer is closed (consumer queue destroyed and native client destroyed)
       # before it gets GCed by Ruby.
@@ -268,6 +276,8 @@ module Rdkafka
       end
 
       @native_kafka.close
+      fail_unresolved_handles
+      nil
     end
 
     # Whether this consumer has closed

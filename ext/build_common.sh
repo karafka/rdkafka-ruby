@@ -14,7 +14,7 @@ fi
 BUILD_COMMON_SOURCED=1
 
 # Version constants - update these to upgrade dependencies
-readonly OPENSSL_VERSION="3.5.9"
+readonly OPENSSL_VERSION="3.5.10"
 readonly CYRUS_SASL_VERSION="2.1.28"
 readonly ZLIB_VERSION="1.4"
 readonly ZSTD_VERSION="1.6.0"
@@ -24,7 +24,7 @@ readonly LIBRDKAFKA_VERSION="2.16.0"
 # SHA256 checksums for supply chain security
 # Update these when upgrading versions
 declare -A CHECKSUMS=(
-    ["openssl-${OPENSSL_VERSION}.tar.gz"]="603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a"
+    ["openssl-${OPENSSL_VERSION}.tar.gz"]="809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03"
     ["cyrus-sasl-${CYRUS_SASL_VERSION}.tar.gz"]="7ccfc6abd01ed67c1a0924b353e526f1b766b21f42d4562ee635a8ebfc5bb38c"
     ["zlib-${ZLIB_VERSION}.tar.gz"]="02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584"
     ["zstd-${ZSTD_VERSION}.tar.gz"]="2ba599ae2a257976278e7e71e998433a387bfd18aa7b78678229fd5d84f5e9b8"

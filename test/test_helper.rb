@@ -11,6 +11,8 @@ $VERBOSE = true
 
 Warning.process do |warning|
   next unless warning.include?(Dir.pwd)
+  # Ignore warnings from gems vendored into the project (e.g. bundle path vendor/bundle in CI)
+  next if warning.include?("/vendor/bundle/")
   # Allow OpenStruct usage only in tests
   next if warning.include?("OpenStruct use") && warning.include?("_test")
 
@@ -34,12 +36,14 @@ require "timeout"
 require "securerandom"
 require "digest"
 
-require_relative "../spec/support/kafka_config_helpers"
-require_relative "../spec/support/kafka_wait_helpers"
-require_relative "../spec/support/native_client_helpers"
-require_relative "../spec/support/admin_topic_auto_wait"
-require_relative "../spec/support/test_topics"
-require_relative "../spec/support/error_code_helpers"
+require_relative "support/kafka_config_helpers"
+require_relative "support/kafka_wait_helpers"
+require_relative "support/native_client_helpers"
+require_relative "support/admin_topic_auto_wait"
+require_relative "support/test_topics"
+require_relative "support/pointer_matchers"
+require_relative "support/stub_const_helper"
+require_relative "support/error_code_helpers"
 
 admin = KafkaConfigHelpers.rdkafka_config.admin
 {
@@ -59,6 +63,8 @@ class Minitest::Spec
   include KafkaConfigHelpers
   include KafkaWaitHelpers
   include NativeClientHelpers
+  include PointerMatchers
+  include StubConstHelper
   include ErrorCodeHelpers
 
   class << self
@@ -103,6 +109,8 @@ class Minitest::Spec
   # clients that own the handles have already been closed and only genuinely-orphaned handles
   # remain.
   def after_teardown
+    StubConstHelper.cleanup!
+
     registry = Rdkafka::AbstractHandle::REGISTRY
 
     # Async delivery/background callbacks may not have fired yet; give them a brief moment.

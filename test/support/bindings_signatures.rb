@@ -6,7 +6,7 @@ require "json"
 # `test/lib/rdkafka/bindings_parity_test.rb`. Regenerate the fixture after a deliberate binding
 # change:
 #
-#   bundle exec ruby -Ilib spec/support/bindings_signatures.rb
+#   bundle exec ruby -Ilib test/support/bindings_signatures.rb
 module BindingsSignatures
   FIXTURE = File.expand_path("../fixtures/bindings_signatures.json", __dir__)
 

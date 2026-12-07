@@ -254,6 +254,92 @@ describe Rdkafka::NativeKafka, "#with_inner from many threads" do
     end
   end
 
+  context "when a callback on the polling thread uses the handle while close runs" do
+    let(:producer) do
+      rdkafka_producer_config(
+        "bootstrap.servers": "127.0.0.1:9095",
+        "message.timeout.ms": 1_000
+      ).producer
+    end
+
+    after { producer.close unless producer.closed? }
+
+    it "closes once the callback is done" do
+      closing = Queue.new
+      results = Queue.new
+
+      producer.delivery_callback = lambda do |_report|
+        closing << true
+        sleep(0.5)
+
+        results << producer.oauthbearer_set_token(
+          token: "token",
+          lifetime_ms: (Time.now.to_i + 900) * 1_000,
+          principal_name: "kafka-cluster"
+        )
+      end
+
+      producer.produce(topic: "produce_test_topic", payload: "payload")
+      closing.pop
+
+      closer = Thread.new { producer.close }
+
+      refute_nil(closer.join(5))
+      assert_equal(Rdkafka::Bindings::RD_KAFKA_RESP_ERR__STATE, results.pop)
+    end
+  end
+
+  context "when a produce is in progress while close starts" do
+    let(:producer) do
+      rdkafka_producer_config(
+        "bootstrap.servers": "127.0.0.1:9095",
+        "message.timeout.ms": 1_000
+      ).producer
+    end
+    let(:producing) { Queue.new }
+    let(:delay_state) { { active: true } }
+
+    # Mocha cannot call through to the real method and a prepended module cannot be removed, so
+    # it delays the produce only while this test runs. `let` is not thread-safe: the producer is
+    # built before the produce thread uses it
+    before do
+      state = delay_state
+      queue = producing
+
+      producer
+
+      Rdkafka::Bindings.singleton_class.prepend(
+        Module.new do
+          define_method(:rd_kafka_producev) do |*args|
+            if state[:active]
+              queue << true
+              sleep(0.5)
+            end
+
+            super(*args)
+          end
+        end
+      )
+    end
+
+    after do
+      delay_state[:active] = false
+      producer.close unless producer.closed?
+    end
+
+    it "delivers its report before the handle is destroyed" do
+      producer_thread = Thread.new do
+        producer.produce(topic: "produce_test_topic", payload: "payload")
+      end
+
+      producing.pop
+      producer.close
+      report = producer_thread.value.wait(max_wait_timeout_ms: 1_000, raise_response_error: false)
+
+      assert_equal(:msg_timed_out, report.error.code)
+    end
+  end
+
   context "when operations overlap so that one is always in progress" do
     let(:consumer) { rdkafka_consumer_config.consumer }
 

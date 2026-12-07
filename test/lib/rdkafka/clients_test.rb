@@ -84,7 +84,7 @@ describe Rdkafka::Clients do
     end
 
     it "destroys live clients before native shutdown" do
-      fixture = File.expand_path("../../../spec/fixtures/client_cleanup.rb", __dir__)
+      fixture = File.expand_path("../../fixtures/client_cleanup.rb", __dir__)
       output = IO.popen([RbConfig.ruby, "-Ilib", fixture], err: [:child, :out], &:read)
       status = $?
 

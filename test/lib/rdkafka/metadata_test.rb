@@ -134,36 +134,17 @@ describe Rdkafka::Metadata do
       [meta_buf, topic_buf]
     end
 
-    # Warnings are silenced only around the reassignment, which Ruby reports as a redefinition.
-    def stub_default(name, value)
-      @original_defaults[name] = Rdkafka::Defaults.const_get(name) unless @original_defaults.key?(name)
-      set_default(name, value)
-    end
-
-    def set_default(name, value)
-      verbose = $VERBOSE
-      $VERBOSE = nil
-      Rdkafka::Defaults.const_set(name, value)
-    ensure
-      $VERBOSE = verbose
-    end
-
     let(:topic_name) { TestTopics.unique }
 
     before do
-      @original_defaults = {}
       @topic_destroys = 0
       @metadata_destroys = 0
 
       # Make the backoff zero so sleep is instant between retries.
-      stub_default(:METADATA_RETRY_BACKOFF_BASE_MS, 0)
+      stub_const("Rdkafka::Defaults::METADATA_RETRY_BACKOFF_BASE_MS", 0)
       Rdkafka::Bindings.stubs(:rd_kafka_topic_new).returns(FFI::MemoryPointer.new(:int))
       Rdkafka::Bindings.stubs(:rd_kafka_topic_destroy).with { @topic_destroys += 1 }
       Rdkafka::Bindings.stubs(:rd_kafka_metadata_destroy).with { @metadata_destroys += 1 }
-    end
-
-    after do
-      @original_defaults.each { |name, value| set_default(name, value) }
     end
 
     it "destroys every attempt's native topic handle and metadata struct, not just the last" do
@@ -214,9 +195,9 @@ describe Rdkafka::Metadata do
     end
 
     it "caps the retry backoff so a long retry sequence cannot block for minutes" do
-      stub_default(:METADATA_RETRY_BACKOFF_BASE_MS, 100)
-      stub_default(:METADATA_RETRY_BACKOFF_MAX_MS, 30)
-      stub_default(:METADATA_MAX_RETRIES, 5)
+      stub_const("Rdkafka::Defaults::METADATA_RETRY_BACKOFF_BASE_MS", 100)
+      stub_const("Rdkafka::Defaults::METADATA_RETRY_BACKOFF_MAX_MS", 30)
+      stub_const("Rdkafka::Defaults::METADATA_MAX_RETRIES", 5)
       Rdkafka::Bindings.stubs(:rd_kafka_metadata).returns(Rdkafka::Bindings::RD_KAFKA_RESP_ERR__TIMED_OUT)
 
       started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
@@ -229,7 +210,7 @@ describe Rdkafka::Metadata do
     end
 
     it "stops after the minimum attempts once the retry budget is exhausted" do
-      stub_default(:METADATA_RETRY_BUDGET_MS, 0)
+      stub_const("Rdkafka::Defaults::METADATA_RETRY_BUDGET_MS", 0)
       calls = 0
       Rdkafka::Bindings.stubs(:rd_kafka_metadata).with { calls += 1 }.returns(Rdkafka::Bindings::RD_KAFKA_RESP_ERR__TIMED_OUT) # timed_out => retryable, never succeeds
 

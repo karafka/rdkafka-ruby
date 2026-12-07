@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "../../../spec/support/bindings_signatures"
+require_relative "../../support/bindings_signatures"
 
 # Guards the public `Rdkafka::Bindings` surface defined across `bindings.rb` and
 # `lib/rdkafka/bindings/*.rb`. Adding bindings needs no change here; removing or renaming one fails.

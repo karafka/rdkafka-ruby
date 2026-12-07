@@ -3,18 +3,20 @@
 require "ostruct"
 require "securerandom"
 
-RSpec.describe Rdkafka::Consumer do
+describe Rdkafka::Consumer do
   let(:consumer) { rdkafka_consumer_config.consumer }
   let(:producer) { rdkafka_producer_config.producer }
   let(:topic) { TestTopics.create }
 
-  after {
+  after do
     consumer.close
     producer.close
-  }
+  end
 
   describe "#name" do
-    it { expect(consumer.name).to include("rdkafka#consumer-") }
+    it "includes the consumer prefix" do
+      assert_includes(consumer.name, "rdkafka#consumer-")
+    end
   end
 
   describe "consumer without auto-start" do
@@ -32,43 +34,44 @@ RSpec.describe Rdkafka::Consumer do
 
   describe "#subscribe, #unsubscribe and #subscription" do
     it "subscribe,s unsubscribe and return the subscription" do
-      expect(consumer.subscription).to be_empty
+      assert_empty(consumer.subscription)
 
       consumer.subscribe(topic)
 
-      expect(consumer.subscription).not_to be_empty
+      refute_empty(consumer.subscription)
       expected_subscription = Rdkafka::Consumer::TopicPartitionList.new.tap do |list|
         list.add_topic(topic)
       end
-      expect(consumer.subscription).to eq expected_subscription
+
+      assert_equal(expected_subscription, consumer.subscription)
 
       consumer.unsubscribe
 
-      expect(consumer.subscription).to be_empty
+      assert_empty(consumer.subscription)
     end
 
     it "raises an error when subscribing fails" do
-      expect(Rdkafka::Bindings).to receive(:rd_kafka_subscribe).and_return(20)
+      Rdkafka::Bindings.expects(:rd_kafka_subscribe).returns(20)
 
-      expect {
+      assert_raises(Rdkafka::RdkafkaError) do
         consumer.subscribe(topic)
-      }.to raise_error(Rdkafka::RdkafkaError)
+      end
     end
 
     it "raises an error when unsubscribing fails" do
-      expect(Rdkafka::Bindings).to receive(:rd_kafka_unsubscribe).and_return(20)
+      Rdkafka::Bindings.expects(:rd_kafka_unsubscribe).returns(20)
 
-      expect {
+      assert_raises(Rdkafka::RdkafkaError) do
         consumer.unsubscribe
-      }.to raise_error(Rdkafka::RdkafkaError)
+      end
     end
 
     it "raises an error when fetching the subscription fails" do
-      expect(Rdkafka::Bindings).to receive(:rd_kafka_subscription).and_return(20)
+      Rdkafka::Bindings.expects(:rd_kafka_subscription).returns(20)
 
-      expect {
+      assert_raises(Rdkafka::RdkafkaError) do
         consumer.subscription
-      }.to raise_error(Rdkafka::RdkafkaError)
+      end
     end
 
     context "when using consumer without the poll set" do
@@ -79,19 +82,20 @@ RSpec.describe Rdkafka::Consumer do
       end
 
       it "subscribe,s unsubscribe and return the subscription" do
-        expect(consumer.subscription).to be_empty
+        assert_empty(consumer.subscription)
 
         consumer.subscribe(topic)
 
-        expect(consumer.subscription).not_to be_empty
+        refute_empty(consumer.subscription)
         expected_subscription = Rdkafka::Consumer::TopicPartitionList.new.tap do |list|
           list.add_topic(topic)
         end
-        expect(consumer.subscription).to eq expected_subscription
+
+        assert_equal(expected_subscription, consumer.subscription)
 
         consumer.unsubscribe
 
-        expect(consumer.subscription).to be_empty
+        assert_empty(consumer.subscription)
       end
     end
   end
@@ -106,14 +110,16 @@ RSpec.describe Rdkafka::Consumer do
       it "pauses and then resume" do
         # 1. partitions are assigned
         wait_for_assignment(consumer)
-        expect(consumer.assignment).not_to be_empty
+
+        refute_empty(consumer.assignment)
 
         # 2. send a first message
         send_one_message
 
         # 3. ensure that message is successfully consumed
         records = consumer.poll(timeout)
-        expect(records).not_to be_nil
+
+        refute_nil(records)
         consumer.commit
 
         # 4. send a second message
@@ -126,7 +132,8 @@ RSpec.describe Rdkafka::Consumer do
 
         # 6. ensure that messages are not available
         records = consumer.poll(timeout)
-        expect(records).to be_nil
+
+        assert_nil(records)
 
         # 7. resume the subscription
         tpl = Rdkafka::Consumer::TopicPartitionList.new
@@ -135,32 +142,32 @@ RSpec.describe Rdkafka::Consumer do
 
         # 8. ensure that message is successfully consumed
         records = consumer.poll(timeout)
-        expect(records).not_to be_nil
+
+        refute_nil(records)
       end
     end
 
     it "raises when not TopicPartitionList" do
-      expect { consumer.pause(true) }.to raise_error(TypeError)
-      expect { consumer.resume(true) }.to raise_error(TypeError)
+      assert_raises(TypeError) { consumer.pause(true) }
+      assert_raises(TypeError) { consumer.resume(true) }
     end
 
     it "raises an error when pausing fails" do
       list = Rdkafka::Consumer::TopicPartitionList.new.tap { |tpl| tpl.add_topic(TestTopics.unique, 0..1) }
 
-      expect(Rdkafka::Bindings).to receive(:rd_kafka_pause_partitions).and_return(20)
-      expect {
+      Rdkafka::Bindings.expects(:rd_kafka_pause_partitions).returns(20)
+      err = assert_raises(Rdkafka::RdkafkaTopicPartitionListError) do
         consumer.pause(list)
-      }.to raise_error do |err|
-        expect(err).to be_instance_of(Rdkafka::RdkafkaTopicPartitionListError)
-        expect(err.topic_partition_list).to be
       end
+      assert_instance_of(Rdkafka::RdkafkaTopicPartitionListError, err)
+      assert(err.topic_partition_list)
     end
 
     it "raises an error when resume fails" do
-      expect(Rdkafka::Bindings).to receive(:rd_kafka_resume_partitions).and_return(20)
-      expect {
+      Rdkafka::Bindings.expects(:rd_kafka_resume_partitions).returns(20)
+      assert_raises(Rdkafka::RdkafkaError) do
         consumer.resume(Rdkafka::Consumer::TopicPartitionList.new)
-      }.to raise_error Rdkafka::RdkafkaError
+      end
     end
 
     def send_one_message
@@ -184,15 +191,15 @@ RSpec.describe Rdkafka::Consumer do
     it "raises an error when seeking fails" do
       fake_msg = OpenStruct.new(topic: topic, partition: 0, offset: 0)
 
-      expect(Rdkafka::Bindings).to receive(:rd_kafka_seek).and_return(20)
-      expect {
+      Rdkafka::Bindings.expects(:rd_kafka_seek).returns(20)
+      assert_raises(Rdkafka::RdkafkaError) do
         consumer.seek(fake_msg)
-      }.to raise_error Rdkafka::RdkafkaError
+      end
     end
 
     context "subscription" do
       let(:timeout) { 1000 }
-      # Some specs here test the manual offset commit hence we want to ensure, that we have some
+      # Some tests here test the manual offset commit hence we want to ensure, that we have some
       # offsets in-memory that we can manually commit
       let(:consumer) { rdkafka_consumer_config("auto.commit.interval.ms": 60_000).consumer }
 
@@ -201,7 +208,8 @@ RSpec.describe Rdkafka::Consumer do
 
         # 1. partitions are assigned
         wait_for_assignment(consumer)
-        expect(consumer.assignment).not_to be_empty
+
+        refute_empty(consumer.assignment)
 
         # 2. eat unrelated messages
         while consumer.poll(timeout) do; end
@@ -222,7 +230,8 @@ RSpec.describe Rdkafka::Consumer do
         # 3. get reference message
         send_one_message(:a)
         message1 = wait_for_next_message(consumer)
-        expect(message1&.payload).to eq "payload a"
+
+        assert_equal("payload a", message1&.payload)
 
         # 4. pause the subscription
         tpl = Rdkafka::Consumer::TopicPartitionList.new
@@ -245,8 +254,9 @@ RSpec.describe Rdkafka::Consumer do
         sleep(1)
 
         consumer.commit
-        expect(message1.offset).to eq message2.offset
-        expect(message1.payload).to eq message2.payload
+
+        assert_equal(message2.offset, message1.offset)
+        assert_equal(message2.payload, message1.payload)
       end
 
       it "allows skipping messages" do
@@ -257,7 +267,8 @@ RSpec.describe Rdkafka::Consumer do
 
         # 4. get reference message
         message = wait_for_next_message(consumer)
-        expect(message&.payload).to eq "payload a"
+
+        assert_equal("payload a", message&.payload)
 
         # 5. seek over one message
         fake_msg = message.dup
@@ -266,9 +277,11 @@ RSpec.describe Rdkafka::Consumer do
 
         # 6. ensure that only one message is available
         records = wait_for_next_message(consumer)
-        expect(records&.payload).to eq "payload c"
+
+        assert_equal("payload c", records&.payload)
         records = consumer.poll(timeout)
-        expect(records).to be_nil
+
+        assert_nil(records)
       end
     end
   end
@@ -286,17 +299,18 @@ RSpec.describe Rdkafka::Consumer do
     end
 
     it "raises an error when seeking fails" do
-      expect(Rdkafka::Bindings).to receive(:rd_kafka_seek).and_return(20)
-      expect {
+      Rdkafka::Bindings.expects(:rd_kafka_seek).returns(20)
+      assert_raises(Rdkafka::RdkafkaError) do
         consumer.seek_by(topic, partition, offset)
-      }.to raise_error Rdkafka::RdkafkaError
+      end
     end
 
     it "raises an error when the topic name is longer than librdkafka accepts" do
-      expect(Rdkafka::Bindings).not_to receive(:rd_kafka_seek)
-      expect {
+      Rdkafka::Bindings.expects(:rd_kafka_seek).never
+      error = assert_raises(Rdkafka::RdkafkaError) do
         consumer.seek_by("a" * 513, partition, offset)
-      }.to raise_error(Rdkafka::RdkafkaError) { |error| expect(error.code).to eq(:topic_exception) }
+      end
+      assert_equal(:topic_exception, error.code)
     end
 
     context "subscription" do
@@ -307,7 +321,8 @@ RSpec.describe Rdkafka::Consumer do
 
         # 1. partitions are assigned
         wait_for_assignment(consumer)
-        expect(consumer.assignment).not_to be_empty
+
+        refute_empty(consumer.assignment)
 
         # 2. eat unrelated messages
         while consumer.poll(timeout) do; end
@@ -328,7 +343,8 @@ RSpec.describe Rdkafka::Consumer do
         # 3. get reference message
         send_one_message(:a)
         message1 = wait_for_next_message(consumer)
-        expect(message1&.payload).to eq "payload a"
+
+        assert_equal("payload a", message1&.payload)
 
         # 4. pause the subscription
         tpl = Rdkafka::Consumer::TopicPartitionList.new
@@ -351,8 +367,9 @@ RSpec.describe Rdkafka::Consumer do
         sleep(2)
 
         consumer.commit
-        expect(message1.offset).to eq message2.offset
-        expect(message1.payload).to eq message2.payload
+
+        assert_equal(message2.offset, message1.offset)
+        assert_equal(message2.payload, message1.payload)
       end
 
       it "allows skipping messages" do
@@ -363,36 +380,39 @@ RSpec.describe Rdkafka::Consumer do
 
         # 4. get reference message
         message = wait_for_next_message(consumer)
-        expect(message&.payload).to eq "payload a"
+
+        assert_equal("payload a", message&.payload)
 
         # 5. seek over one message
         consumer.seek_by(message.topic, message.partition, message.offset + 2)
 
         # 6. ensure that only one message is available
         records = wait_for_next_message(consumer)
-        expect(records&.payload).to eq "payload c"
+
+        assert_equal("payload c", records&.payload)
         records = consumer.poll(timeout)
-        expect(records).to be_nil
+
+        assert_nil(records)
       end
     end
   end
 
   describe "#assign and #assignment" do
     it "returns an empty assignment if nothing is assigned" do
-      expect(consumer.assignment).to be_empty
+      assert_empty(consumer.assignment)
     end
 
     it "onlies accept a topic partition list in assign" do
-      expect {
+      assert_raises(TypeError) do
         consumer.assign("list")
-      }.to raise_error TypeError
+      end
     end
 
     it "raises an error when assigning fails" do
-      expect(Rdkafka::Bindings).to receive(:rd_kafka_assign).and_return(20)
-      expect {
+      Rdkafka::Bindings.expects(:rd_kafka_assign).returns(20)
+      assert_raises(Rdkafka::RdkafkaError) do
         consumer.assign(Rdkafka::Consumer::TopicPartitionList.new)
-      }.to raise_error Rdkafka::RdkafkaError
+      end
     end
 
     it "assigns specific topic/partitions and return that assignment" do
@@ -401,8 +421,9 @@ RSpec.describe Rdkafka::Consumer do
       consumer.assign(tpl)
 
       assignment = consumer.assignment
-      expect(assignment).not_to be_empty
-      expect(assignment.to_h[topic].length).to eq 3
+
+      refute_empty(assignment)
+      assert_equal(3, assignment.to_h[topic].length)
     end
 
     it "returns the assignment when subscribed" do
@@ -422,15 +443,16 @@ RSpec.describe Rdkafka::Consumer do
       end
 
       assignment = consumer.assignment
-      expect(assignment).not_to be_empty
-      expect(assignment.to_h[topic].length).to eq 3
+
+      refute_empty(assignment)
+      assert_equal(3, assignment.to_h[topic].length)
     end
 
     it "raises an error when getting assignment fails" do
-      expect(Rdkafka::Bindings).to receive(:rd_kafka_assignment).and_return(20)
-      expect {
+      Rdkafka::Bindings.expects(:rd_kafka_assignment).returns(20)
+      assert_raises(Rdkafka::RdkafkaError) do
         consumer.assignment
-      }.to raise_error Rdkafka::RdkafkaError
+      end
     end
   end
 
@@ -441,7 +463,7 @@ RSpec.describe Rdkafka::Consumer do
         list.add_topic(topic)
       end
 
-      expect(consumer.assignment_lost?).to be false
+      assert_same(false, consumer.assignment_lost?)
       consumer.unsubscribe
     end
 
@@ -452,70 +474,85 @@ RSpec.describe Rdkafka::Consumer do
       end
 
       consumer.unsubscribe
-      expect(consumer.assignment_lost?).to be false
+
+      assert_same(false, consumer.assignment_lost?)
     end
   end
 
   describe ".finalizer" do
-    let(:native_kafka) { instance_double(Rdkafka::NativeKafka) }
+    let(:native_kafka) { stub("native_kafka").responds_like_instance_of(Rdkafka::NativeKafka) }
     let(:inner) { FFI::MemoryPointer.new(:int) }
+    # The shared `after` would build real clients while the bindings below are stubbed (their
+    # main queue would not be destroyed and the stubbed close would report errors), so it gets
+    # stand-ins
+    let(:consumer) do
+      Class.new do
+        def close
+        end
+      end.new
+    end
+    let(:producer) { consumer }
 
     before do
-      allow(native_kafka).to receive(:closed?).and_return(false)
-      allow(native_kafka).to receive(:synchronize).and_yield(inner)
-      allow(native_kafka).to receive(:with_inner).and_yield(inner)
-      allow(native_kafka).to receive(:close)
-      allow(Rdkafka::Bindings).to receive_messages(rd_kafka_consumer_close: 0, rd_kafka_name: "rdkafka#consumer-1")
-      allow(Rdkafka::Bindings).to receive(:rd_kafka_queue_destroy)
+      native_kafka.stubs(:closed?).returns(false)
+      native_kafka.stubs(:synchronize).yields(inner)
+      native_kafka.stubs(:with_inner).yields(inner)
+      native_kafka.stubs(:close)
+      Rdkafka::Bindings.stubs(:rd_kafka_consumer_close).returns(0)
+      Rdkafka::Bindings.stubs(:rd_kafka_name).returns("rdkafka#consumer-1")
+      Rdkafka::Bindings.stubs(:rd_kafka_queue_destroy)
     end
 
     it "closes the consumer, destroys the consumer queue, then closes the native client" do
       queue = FFI::MemoryPointer.new(:int)
+      Rdkafka::Bindings.expects(:rd_kafka_consumer_close).with(inner).returns(0)
+      Rdkafka::Bindings.expects(:rd_kafka_queue_destroy).with(queue)
+      native_kafka.expects(:close)
 
       described_class.finalizer(native_kafka, [queue]).call
-
-      expect(Rdkafka::Bindings).to have_received(:rd_kafka_consumer_close).with(inner)
-      expect(Rdkafka::Bindings).to have_received(:rd_kafka_queue_destroy).with(queue)
-      expect(native_kafka).to have_received(:close)
     end
 
     it "does not destroy a queue that was never created" do
-      described_class.finalizer(native_kafka, []).call
+      Rdkafka::Bindings.expects(:rd_kafka_queue_destroy).never
+      native_kafka.expects(:close)
 
-      expect(Rdkafka::Bindings).not_to have_received(:rd_kafka_queue_destroy)
-      expect(native_kafka).to have_received(:close)
+      described_class.finalizer(native_kafka, []).call
     end
 
     it "does nothing when the native client is already closed" do
-      allow(native_kafka).to receive(:closed?).and_return(true)
+      native_kafka.stubs(:closed?).returns(true)
+      native_kafka.expects(:synchronize).never
+      native_kafka.expects(:close).never
 
       described_class.finalizer(native_kafka, [FFI::MemoryPointer.new(:int)]).call
-
-      expect(native_kafka).not_to have_received(:synchronize)
-      expect(native_kafka).not_to have_received(:close)
     end
 
     context "when closing the consumer fails" do
       let(:errors) { [] }
 
       before do
-        allow(Rdkafka::Bindings).to receive(:rd_kafka_consumer_close).and_return(Rdkafka::Bindings::RD_KAFKA_RESP_ERR__DESTROY)
+        Rdkafka::Bindings.stubs(:rd_kafka_consumer_close).returns(Rdkafka::Bindings::RD_KAFKA_RESP_ERR__DESTROY)
       end
 
       it "reports the error after the close and before the native client is destroyed" do
+        queue_destroyed = false
+        native_closed = false
+        Rdkafka::Bindings.stubs(:rd_kafka_queue_destroy).with { queue_destroyed = true }
+        native_kafka.stubs(:close).with { native_closed = true }
+
         Rdkafka::Config.error_callback = lambda do |error|
-          expect(Rdkafka::Bindings).to have_received(:rd_kafka_queue_destroy)
-          expect(native_kafka).not_to have_received(:close)
+          assert(queue_destroyed)
+          refute(native_closed)
           errors << error
         end
 
         described_class.finalizer(native_kafka, [FFI::MemoryPointer.new(:int)]).call
 
-        expect(errors.size).to eq(1)
-        expect(errors.first.code).to eq(:destroy)
-        expect(errors.first.broker_message).to eq("Consumer close failed")
-        expect(errors.first.instance_name).to eq("rdkafka#consumer-1")
-        expect(native_kafka).to have_received(:close)
+        assert_equal(1, errors.size)
+        assert_equal(:destroy, errors.first.code)
+        assert_equal("Consumer close failed", errors.first.broker_message)
+        assert_equal("rdkafka#consumer-1", errors.first.instance_name)
+        assert(native_closed)
       end
 
       it "reports through Bindings::ErrorCallback so a replaced callback gets the error" do
@@ -533,37 +570,36 @@ RSpec.describe Rdkafka::Consumer do
 
         described_class.finalizer(native_kafka, []).call
 
-        expect(received.size).to eq(1)
-        expect(received.first[0]).to eq("rdkafka#consumer-1")
-        expect(received.first[1].code).to eq(:destroy)
+        assert_equal(1, received.size)
+        assert_equal("rdkafka#consumer-1", received.first[0])
+        assert_equal(:destroy, received.first[1].code)
       end
 
       it "does not raise when the error callback raises" do
         Rdkafka::Config.error_callback = ->(_error) { raise "callback failure" }
-        allow(Rdkafka::Config.logger).to receive(:error)
+        Rdkafka::Config.logger.stubs(:error)
+        Rdkafka::Config.logger.expects(:error).with(regexp_matches(/callback failure/))
+        native_kafka.expects(:close)
 
-        expect { described_class.finalizer(native_kafka, []).call }.not_to raise_error
-        expect(native_kafka).to have_received(:close)
-        expect(Rdkafka::Config.logger).to have_received(:error).with(/callback failure/)
+        described_class.finalizer(native_kafka, []).call
       end
 
       it "does not raise without an error callback" do
-        expect { described_class.finalizer(native_kafka, []).call }.not_to raise_error
-        expect(native_kafka).to have_received(:close)
+        native_kafka.expects(:close)
+
+        described_class.finalizer(native_kafka, []).call
       end
     end
 
     it "does not call the error callback when the consumer closes cleanly" do
       errors = []
       Rdkafka::Config.error_callback = ->(error) { errors << error }
-      allow(Rdkafka::Bindings::ErrorCallback).to receive(:call).and_call_original
-      allow(Rdkafka::Config.logger).to receive(:error)
+      Rdkafka::Bindings::ErrorCallback.expects(:call).never
+      Rdkafka::Config.logger.expects(:error).never
 
       described_class.finalizer(native_kafka, []).call
 
-      expect(errors).to be_empty
-      expect(Rdkafka::Bindings::ErrorCallback).not_to have_received(:call)
-      expect(Rdkafka::Config.logger).not_to have_received(:error)
+      assert_empty(errors)
     end
   end
 
@@ -571,39 +607,51 @@ RSpec.describe Rdkafka::Consumer do
   # A consumer that used poll_batch holds a real consumer-queue reference; the finalizer the
   # consumer actually registers (what GC runs) must destroy that exact pointer and close the
   # consumer. On the previous code (generic NativeKafka finalizer) the pointer was never
-  # destroyed and rd_kafka_consumer_close was skipped, so this example fails there.
+  # destroyed and rd_kafka_consumer_close was skipped, so this test fails there.
   describe "GC finalizer (real consumer-queue reproduction)" do
     it "destroys the exact consumer-queue pointer poll_batch acquired and closes the consumer" do
       acquired = []
       # Only what the finalizer itself does is recorded. Matching native frees by pointer
-      # address across the whole example would be unreliable: the allocator can recycle an
+      # address across the whole test would be unreliable: the allocator can recycle an
       # address from an unrelated queue freed earlier, so a global match is flaky. The
       # finalizer is the only place a Ruby-level rd_kafka_queue_destroy touches the consumer
       # queue, so scoping the capture to its invocation is both precise and deterministic.
-      in_finalizer = false
+      state = { active: true, in_finalizer: false, registered_finalizer: nil }
       destroyed_by_finalizer = []
       closed_by_finalizer = []
+      consumer_class = described_class
 
-      allow(Rdkafka::Bindings).to receive(:rd_kafka_queue_get_consumer).and_wrap_original do |original, *args|
-        queue = original.call(*args)
-        acquired << queue.address
-        queue
-      end
-      allow(Rdkafka::Bindings).to receive(:rd_kafka_queue_destroy).and_wrap_original do |original, ptr, *rest|
-        destroyed_by_finalizer << ptr.address if in_finalizer
-        original.call(ptr, *rest)
-      end
-      allow(Rdkafka::Bindings).to receive(:rd_kafka_consumer_close).and_wrap_original do |original, inner, *rest|
-        closed_by_finalizer << inner.address if in_finalizer
-        original.call(inner, *rest)
+      # Mocha cannot call through to the real method and a prepended module cannot be removed,
+      # so these record only while this test runs
+      bindings_recorder = Module.new do
+        define_method(:rd_kafka_queue_get_consumer) do |*args|
+          super(*args).tap { |queue| acquired << queue.address if state[:active] }
+        end
+
+        define_method(:rd_kafka_queue_destroy) do |ptr, *rest|
+          destroyed_by_finalizer << ptr.address if state[:in_finalizer]
+          super(ptr, *rest)
+        end
+
+        define_method(:rd_kafka_consumer_close) do |inner, *rest|
+          closed_by_finalizer << inner.address if state[:in_finalizer]
+          super(inner, *rest)
+        end
       end
 
       # Capture the finalizer the consumer registers - this is exactly what GC would invoke.
-      registered_finalizer = nil
-      allow(ObjectSpace).to receive(:define_finalizer).and_wrap_original do |original, object, *rest, &block|
-        registered_finalizer = rest.first || block if object.is_a?(described_class)
-        original.call(object, *rest, &block)
+      finalizer_recorder = Module.new do
+        define_method(:define_finalizer) do |object, *rest, &block|
+          if state[:active] && object.is_a?(consumer_class)
+            state[:registered_finalizer] = rest.first || block
+          end
+
+          super(object, *rest, &block)
+        end
       end
+
+      Rdkafka::Bindings.singleton_class.prepend(bindings_recorder)
+      ObjectSpace.singleton_class.prepend(finalizer_recorder)
 
       leaky = rdkafka_consumer_config("group.id": SecureRandom.uuid).consumer
 
@@ -612,21 +660,23 @@ RSpec.describe Rdkafka::Consumer do
         # poll_batch lazily takes the consumer-queue reference via rd_kafka_queue_get_consumer
         leaky.poll_batch(300, max_items: 1)
 
-        expect(acquired.size).to eq(1)
+        assert_equal(1, acquired.size)
         queue_address = acquired.first
-        expect(registered_finalizer).not_to be_nil
+
+        refute_nil(state[:registered_finalizer])
 
         # Run the finalizer exactly as GC would for a consumer collected without an explicit
         # close (GC invokes finalizers with the object id)
-        in_finalizer = true
-        registered_finalizer.call(leaky.object_id)
-        in_finalizer = false
+        state[:in_finalizer] = true
+        state[:registered_finalizer].call(leaky.object_id)
+        state[:in_finalizer] = false
 
         # The finalizer must destroy the exact pointer poll_batch acquired and close the consumer
-        expect(destroyed_by_finalizer).to include(queue_address)
-        expect(closed_by_finalizer).not_to be_empty
+        assert_includes(destroyed_by_finalizer, queue_address)
+        refute_empty(closed_by_finalizer)
       ensure
-        in_finalizer = false
+        state[:in_finalizer] = false
+        state[:active] = false
         leaky.close unless leaky.closed?
       end
     end
@@ -644,9 +694,10 @@ RSpec.describe Rdkafka::Consumer do
         ).wait
       end
       consumer.close
-      expect {
+      error = assert_raises(Rdkafka::ClosedConsumerError) do
         consumer.poll(100)
-      }.to raise_error(Rdkafka::ClosedConsumerError, /poll/)
+      end
+      assert_match(/poll/, error.message)
     end
 
     context "when closing the native consumer fails" do
@@ -667,13 +718,13 @@ RSpec.describe Rdkafka::Consumer do
       end
 
       it "reports the error before the native client is destroyed and still closes" do
-        expect { consumer.close }.not_to raise_error
+        consumer.close
 
-        expect(consumer.closed?).to be(true)
-        expect(close_errors.size).to eq(1)
-        expect(close_errors.first[:native_closed]).to be(false)
-        expect(close_errors.first[:error].code).to eq(:destroy)
-        expect(close_errors.first[:error].instance_name).to include("rdkafka#consumer-")
+        assert_same(true, consumer.closed?)
+        assert_equal(1, close_errors.size)
+        assert_same(false, close_errors.first[:native_closed])
+        assert_equal(:destroy, close_errors.first[:error].code)
+        assert_includes(close_errors.first[:error].instance_name, "rdkafka#consumer-")
       end
     end
 
@@ -685,69 +736,87 @@ RSpec.describe Rdkafka::Consumer do
 
       consumer.subscribe(topic)
       wait_for_assignment(consumer)
-      allow(Rdkafka::Bindings::ErrorCallback).to receive(:call).and_call_original
-      allow(Rdkafka::Config.logger).to receive(:error)
+      Rdkafka::Bindings::ErrorCallback.expects(:call).never
+      Rdkafka::Config.logger.expects(:error).never
       consumer.close
 
-      expect(close_errors).to be_empty
-      expect(Rdkafka::Bindings::ErrorCallback).not_to have_received(:call)
-      expect(Rdkafka::Config.logger).not_to have_received(:error)
+      assert_empty(close_errors)
     end
 
     context "when another thread closes the consumer at the same time" do
       let(:late_closer) { [] }
+      let(:close_state) { { active: true, consumer_closes: 0 } }
 
+      # Prepended modules cannot be removed, so they act only while this test runs
       before do
-        allow(Rdkafka::Bindings).to receive(:rd_kafka_consumer_close).and_wrap_original do |original, *args|
-          # Starts the late closer while the first one holds the access lock
-          if late_closer.empty?
-            late_closer << Thread.new { [consumer.close, consumer.closed?] }
-            Thread.pass until late_closer.first.status == "sleep"
-          end
+        state = close_state
+        closers = late_closer
+        current_consumer = consumer
 
-          original.call(*args)
+        close_counter = Module.new do
+          define_method(:rd_kafka_consumer_close) do |inner|
+            if state[:active]
+              state[:consumer_closes] += 1
+
+              # Starts the late closer while the first one holds the access lock
+              if closers.empty?
+                closers << Thread.new { [current_consumer.close, current_consumer.closed?] }
+                Thread.pass until closers.first.status == "sleep"
+              end
+            end
+
+            super(inner)
+          end
         end
 
         # Lets the late closer finish before the first one closes the native client
-        allow(Rdkafka::NativeKafka).to receive(:new).and_wrap_original do |new_native_kafka, *args, **kwargs|
-          native_kafka = new_native_kafka.call(*args, **kwargs)
+        late_closer_wait = Module.new do
+          define_method(:synchronize_unless_closed) do |&block|
+            result = super(&block)
 
-          allow(native_kafka).to receive(:synchronize_unless_closed).and_wrap_original do |original, *sargs, &block|
-            result = original.call(*sargs, &block)
-            late_closer.first&.join unless Thread.current == late_closer.first
+            if state[:active] && Thread.current != closers.first
+              closers.first&.join
+            end
+
             result
           end
-
-          native_kafka
         end
+
+        Rdkafka::Bindings.singleton_class.prepend(close_counter)
+        Rdkafka::NativeKafka.prepend(late_closer_wait)
       end
 
+      after { close_state[:active] = false }
+
       it "closes the native consumer once and returns from both calls with the consumer closed" do
-        expect(consumer.close).to be_nil
-        expect(late_closer.first.value).to eq([nil, true])
-        expect(consumer.closed?).to be(true)
-        expect(Rdkafka::Bindings).to have_received(:rd_kafka_consumer_close).once
+        assert_nil(consumer.close)
+        assert_equal([nil, true], late_closer.first.value)
+        assert_same(true, consumer.closed?)
+        assert_equal(1, close_state[:consumer_closes])
       end
     end
 
     context "when the first close is interrupted after closing the native consumer" do
+      # Mocha cannot run code when a stub is called, so the real method runs inside the `with`
+      # matcher block on the calls after the first one
       before do
+        real_report_close_error = described_class.method(:report_close_error)
         calls = 0
 
-        allow(described_class).to receive(:report_close_error).and_wrap_original do |original, *args|
+        described_class.stubs(:report_close_error).raises(Interrupt).then.returns(nil).with do |*args|
           calls += 1
-          raise Interrupt if calls == 1
+          real_report_close_error.call(*args) if calls > 1
 
-          original.call(*args)
+          true
         end
       end
 
       it "destroys the native client on the next close" do
-        expect { consumer.close }.to raise_error(Interrupt)
-        expect(consumer.closed?).to be(false)
+        assert_raises(Interrupt) { consumer.close }
+        assert_same(false, consumer.closed?)
 
-        expect(consumer.close).to be_nil
-        expect(consumer.closed?).to be(true)
+        assert_nil(consumer.close)
+        assert_same(true, consumer.closed?)
       end
     end
 
@@ -756,6 +825,8 @@ RSpec.describe Rdkafka::Consumer do
         times = []
         # Force topic creation before spawning thread
         t = topic
+        # Build the consumer before spawning thread: `let` is not thread-safe
+        consumer
 
         # Run a long running poll
         thread = Thread.new do
@@ -772,14 +843,14 @@ RSpec.describe Rdkafka::Consumer do
         close_time = Time.now
         thread.join
 
-        expect(times).to all(be < close_time)
+        times.each { |time| assert_operator(time, :<, close_time) }
       end
     end
   end
 
   describe "#position, #commit, #committed and #store_offset" do
     # Make sure there are messages to work with
-    let!(:report) do
+    let(:report) do
       producer.produce(
         topic: topic,
         payload: "payload 1",
@@ -788,7 +859,8 @@ RSpec.describe Rdkafka::Consumer do
       ).wait
     end
 
-    let(:message) do
+    # Minitest reserves `message`
+    subject do
       wait_for_message(
         topic: topic,
         delivery_report: report,
@@ -796,25 +868,25 @@ RSpec.describe Rdkafka::Consumer do
       )
     end
 
+    before { report }
+
     describe "#position" do
       it "onlies accept a topic partition list in position if not nil" do
-        expect {
+        assert_raises(TypeError) do
           consumer.position("list")
-        }.to raise_error TypeError
+        end
       end
     end
 
     describe "#committed" do
       it "onlies accept a topic partition list in commit if not nil" do
-        expect {
+        assert_raises(TypeError) do
           consumer.commit("list")
-        }.to raise_error TypeError
+        end
       end
 
       it "commits in sync mode" do
-        expect {
-          consumer.commit(nil, true)
-        }.not_to raise_error
+        consumer.commit(nil, true)
       end
     end
 
@@ -849,24 +921,26 @@ RSpec.describe Rdkafka::Consumer do
         consumer.commit(list)
 
         partitions = consumer.committed(list).to_h[topic]
-        expect(partitions[0].offset).to eq 1
-        expect(partitions[1].offset).to eq 2
-        expect(partitions[2].offset).to eq 3
+
+        assert_equal(1, partitions[0].offset)
+        assert_equal(2, partitions[1].offset)
+        assert_equal(3, partitions[2].offset)
       end
 
       it "raises an error when committing fails" do
-        expect(Rdkafka::Bindings).to receive(:rd_kafka_commit).and_return(20)
+        Rdkafka::Bindings.expects(:rd_kafka_commit).returns(20)
 
-        expect {
+        assert_raises(Rdkafka::RdkafkaError) do
           consumer.commit
-        }.to raise_error(Rdkafka::RdkafkaError)
+        end
       end
 
       describe "#committed" do
         it "fetches the committed offsets for the current assignment" do
           partitions = consumer.committed.to_h[topic]
-          expect(partitions).not_to be_nil
-          expect(partitions[0].offset).to eq 1
+
+          refute_nil(partitions)
+          assert_equal(1, partitions[0].offset)
         end
 
         it "fetches the committed offsets for a specified topic partition list" do
@@ -874,26 +948,28 @@ RSpec.describe Rdkafka::Consumer do
             list.add_topic(topic, [0, 1, 2])
           end
           partitions = consumer.committed(list).to_h[topic]
-          expect(partitions).not_to be_nil
-          expect(partitions[0].offset).to eq 1
-          expect(partitions[1].offset).to eq 1
-          expect(partitions[2].offset).to eq 1
+
+          refute_nil(partitions)
+          assert_equal(1, partitions[0].offset)
+          assert_equal(1, partitions[1].offset)
+          assert_equal(1, partitions[2].offset)
         end
 
         it "raises an error when getting committed fails" do
-          expect(Rdkafka::Bindings).to receive(:rd_kafka_committed).and_return(20)
+          Rdkafka::Bindings.expects(:rd_kafka_committed).returns(20)
           list = Rdkafka::Consumer::TopicPartitionList.new.tap do |list|
             list.add_topic(topic, [0, 1, 2])
           end
-          expect {
+          assert_raises(Rdkafka::RdkafkaError) do
             consumer.committed(list)
-          }.to raise_error Rdkafka::RdkafkaError
+          end
         end
       end
 
       describe "#store_offset" do
         let(:consumer) { rdkafka_consumer_config("enable.auto.offset.store": false).consumer }
-        let(:metadata) { SecureRandom.uuid }
+        # Minitest reserves `metadata`
+        let(:offset_metadata) { SecureRandom.uuid }
         let(:group_id) { SecureRandom.uuid }
         let(:base_config) do
           {
@@ -914,55 +990,58 @@ RSpec.describe Rdkafka::Consumer do
           ).wait
         end
 
-        let(:message) do
+        subject do
           wait_for_message(
             topic: topic,
             delivery_report: store_offset_report
           )
         end
 
+        let(:new_consumer) { rdkafka_consumer_config(base_config).consumer }
+
         before do
-          @new_consumer = rdkafka_consumer_config(base_config).consumer
-          @new_consumer.subscribe(topic)
-          wait_for_assignment(@new_consumer)
+          new_consumer.subscribe(topic)
+          wait_for_assignment(new_consumer)
         end
 
         after do
-          @new_consumer.close
+          new_consumer.close
         end
 
         it "stores the offset for a message" do
-          @new_consumer.store_offset(message)
-          @new_consumer.commit
+          new_consumer.store_offset(subject)
+          new_consumer.commit
 
           # TODO use position here, should be at offset
 
           list = Rdkafka::Consumer::TopicPartitionList.new.tap do |list|
             list.add_topic(topic, [0, 1, 2])
           end
-          partitions = @new_consumer.committed(list).to_h[topic]
-          expect(partitions).not_to be_nil
-          expect(partitions[message.partition].offset).to eq(message.offset + 1)
+          partitions = new_consumer.committed(list).to_h[topic]
+
+          refute_nil(partitions)
+          assert_equal(subject.offset + 1, partitions[subject.partition].offset)
         end
 
         it "stores the offset for a message with metadata" do
-          @new_consumer.store_offset(message, metadata)
-          @new_consumer.commit
-          @new_consumer.close
+          new_consumer.store_offset(subject, offset_metadata)
+          new_consumer.commit
+          new_consumer.close
 
           meta_consumer = rdkafka_consumer_config(base_config).consumer
           meta_consumer.subscribe(topic)
           wait_for_assignment(meta_consumer)
           meta_consumer.poll(1_000)
-          expect(meta_consumer.committed.to_h[message.topic][message.partition].metadata).to eq(metadata)
+
+          assert_equal(offset_metadata, meta_consumer.committed.to_h[subject.topic][subject.partition].metadata)
           meta_consumer.close
         end
 
         it "raises an error with invalid input" do
-          allow(message).to receive(:partition).and_return(9999)
-          expect {
-            @new_consumer.store_offset(message)
-          }.to raise_error Rdkafka::RdkafkaError
+          subject.stubs(:partition).returns(9999)
+          assert_raises(Rdkafka::RdkafkaError) do
+            new_consumer.store_offset(subject)
+          end
         end
 
         describe "#position" do
@@ -986,8 +1065,9 @@ RSpec.describe Rdkafka::Consumer do
             consumer.store_offset(polled_message)
 
             partitions = consumer.position.to_h[topic]
-            expect(partitions).not_to be_nil
-            expect(partitions[0].offset).to eq polled_message.offset + 1
+
+            refute_nil(partitions)
+            assert_equal(polled_message.offset + 1, partitions[0].offset)
           end
 
           it "fetches the positions for a specified assignment" do
@@ -997,16 +1077,17 @@ RSpec.describe Rdkafka::Consumer do
               list.add_topic_and_partitions_with_offsets(topic, 0 => nil, 1 => nil, 2 => nil)
             end
             partitions = consumer.position(list).to_h[topic]
-            expect(partitions).not_to be_nil
-            expect(partitions[0].offset).to eq polled_message.offset + 1
+
+            refute_nil(partitions)
+            assert_equal(polled_message.offset + 1, partitions[0].offset)
           end
 
           it "raises an error when getting the position fails" do
-            expect(Rdkafka::Bindings).to receive(:rd_kafka_position).and_return(20)
+            Rdkafka::Bindings.expects(:rd_kafka_position).returns(20)
 
-            expect {
+            assert_raises(Rdkafka::RdkafkaError) do
               consumer.position
-            }.to raise_error(Rdkafka::RdkafkaError)
+            end
           end
         end
 
@@ -1014,7 +1095,8 @@ RSpec.describe Rdkafka::Consumer do
           let(:consumer) { rdkafka_consumer_config("enable.auto.offset.store": true).consumer }
 
           it "expect to raise invalid configuration error" do
-            expect { consumer.store_offset(message) }.to raise_error(Rdkafka::RdkafkaError, /invalid_arg/)
+            error = assert_raises(Rdkafka::RdkafkaError) { consumer.store_offset(subject) }
+            assert_match(/invalid_arg/, error.message)
           end
         end
       end
@@ -1032,15 +1114,16 @@ RSpec.describe Rdkafka::Consumer do
       ).wait
 
       low, high = consumer.query_watermark_offsets(topic, 0, 5000)
-      expect(low).to eq 0
-      expect(high).to be > 0
+
+      assert_equal(0, low)
+      assert_operator(high, :>, 0)
     end
 
     it "raises an error when querying offsets fails" do
-      expect(Rdkafka::Bindings).to receive(:rd_kafka_query_watermark_offsets).and_return(20)
-      expect {
+      Rdkafka::Bindings.expects(:rd_kafka_query_watermark_offsets).returns(20)
+      assert_raises(Rdkafka::RdkafkaError) do
         consumer.query_watermark_offsets(topic, 0, 5000)
-      }.to raise_error Rdkafka::RdkafkaError
+      end
     end
   end
 
@@ -1049,6 +1132,23 @@ RSpec.describe Rdkafka::Consumer do
     # commit our stored offsets before the manual #commit below runs, which would leave
     # nothing to commit and raise no_offset (flaky on overloaded CI).
     let(:consumer) { rdkafka_consumer_config("enable.partition.eof": true, "auto.commit.interval.ms": 60_000).consumer }
+
+    # Records the #list_offsets calls of this consumer and still runs the real method, which
+    # mocha cannot do
+    let(:list_offsets_calls) do
+      calls = []
+
+      consumer.singleton_class.prepend(
+        Module.new do
+          define_method(:list_offsets) do |*args, **kwargs|
+            calls << [args, kwargs]
+            super(*args, **kwargs)
+          end
+        end
+      )
+
+      calls
+    end
 
     it "calculates the consumer lag" do
       # Make sure there's a message in every partition and
@@ -1105,7 +1205,8 @@ RSpec.describe Rdkafka::Consumer do
           2 => 0
         }
       }
-      expect(lag).to eq(expected_lag)
+
+      assert_equal(expected_lag, lag)
 
       # Produce message on every topic again
       (0..2).each do |i|
@@ -1125,7 +1226,8 @@ RSpec.describe Rdkafka::Consumer do
           2 => 1
         }
       }
-      expect(lag).to eq(expected_lag)
+
+      assert_equal(expected_lag, lag)
     end
 
     it "returns nil if there are no messages on the topic" do
@@ -1142,7 +1244,8 @@ RSpec.describe Rdkafka::Consumer do
       expected_lag = {
         topic => {}
       }
-      expect(lag).to eq(expected_lag)
+
+      assert_equal(expected_lag, lag)
     end
 
     it "fetches the watermarks of all partitions in a single batched query" do
@@ -1158,13 +1261,14 @@ RSpec.describe Rdkafka::Consumer do
         l.add_topic_and_partitions_with_offsets(topic, 0 => 1, 1 => 1, 2 => 1)
       end
 
-      expect(consumer).to receive(:list_offsets).once.and_call_original
-      expect(consumer).not_to receive(:query_watermark_offsets)
+      list_offsets_calls
+      consumer.expects(:query_watermark_offsets).never
 
       # This consumer has never contacted the broker before, so the query pays the full
       # connection setup. The default 1s watermark timeout abandons the wait on a loaded CI
       # broker, leaking the still-pending handle into the shared registry (see #921).
-      expect(consumer.lag(list, 30_000)).to eq(topic => { 0 => 0, 1 => 0, 2 => 0 })
+      assert_equal({ topic => { 0 => 0, 1 => 0, 2 => 0 } }, consumer.lag(list, 30_000))
+      assert_equal(1, list_offsets_calls.size)
     end
 
     it "forwards the consumer isolation level (read_committed by default) to the batched query" do
@@ -1174,13 +1278,19 @@ RSpec.describe Rdkafka::Consumer do
         l.add_topic_and_partitions_with_offsets(topic, 0 => 1)
       end
 
-      expect(consumer).to receive(:list_offsets).with(
-        { topic => [{ partition: 0, offset: :latest }] },
-        isolation_level: Rdkafka::Bindings::RD_KAFKA_ISOLATION_LEVEL_READ_COMMITTED
-      ).and_call_original
+      list_offsets_calls
 
-      # 30s instead of the 1s default: cold consumer, see the batched-query spec above.
-      expect(consumer.lag(list, 30_000)).to eq(topic => { 0 => 0 })
+      # 30s instead of the 1s default: cold consumer, see the batched-query test above.
+      assert_equal({ topic => { 0 => 0 } }, consumer.lag(list, 30_000))
+      assert_equal(
+        [
+          [
+            [{ topic => [{ partition: 0, offset: :latest }] }],
+            { isolation_level: Rdkafka::Bindings::RD_KAFKA_ISOLATION_LEVEL_READ_COMMITTED }
+          ]
+        ],
+        list_offsets_calls
+      )
     end
 
     context "when the consumer is configured with read_uncommitted" do
@@ -1198,29 +1308,35 @@ RSpec.describe Rdkafka::Consumer do
           l.add_topic_and_partitions_with_offsets(topic, 0 => 1)
         end
 
-        expect(consumer).to receive(:list_offsets).with(
-          { topic => [{ partition: 0, offset: :latest }] },
-          isolation_level: Rdkafka::Bindings::RD_KAFKA_ISOLATION_LEVEL_READ_UNCOMMITTED
-        ).and_call_original
+        list_offsets_calls
 
-        # 30s instead of the 1s default: cold consumer, see the batched-query spec above.
-        expect(consumer.lag(list, 30_000)).to eq(topic => { 0 => 0 })
+        # 30s instead of the 1s default: cold consumer, see the batched-query test above.
+        assert_equal({ topic => { 0 => 0 } }, consumer.lag(list, 30_000))
+        assert_equal(
+          [
+            [
+              [{ topic => [{ partition: 0, offset: :latest }] }],
+              { isolation_level: Rdkafka::Bindings::RD_KAFKA_ISOLATION_LEVEL_READ_UNCOMMITTED }
+            ]
+          ],
+          list_offsets_calls
+        )
       end
     end
 
     it "raises a timed_out RdkafkaError when the batched offsets query times out" do
-      handle = instance_double(Rdkafka::Admin::ListOffsetsHandle)
-      allow(handle).to receive(:wait).and_raise(Rdkafka::AbstractHandle::WaitTimeoutError.new("timed out"))
-      allow(consumer).to receive(:list_offsets).and_return(handle)
+      handle = mock("list offsets handle")
+      handle.responds_like_instance_of(Rdkafka::Admin::ListOffsetsHandle)
+      handle.stubs(:wait).raises(Rdkafka::AbstractHandle::WaitTimeoutError.new("timed out"))
+      consumer.stubs(:list_offsets).returns(handle)
 
       list = Rdkafka::Consumer::TopicPartitionList.new.tap do |l|
         l.add_topic_and_partitions_with_offsets("lag-timeout-topic", 0 => 0)
       end
 
-      expect { consumer.lag(list) }.to raise_error(Rdkafka::RdkafkaError) do |error|
-        expect(error.code).to eq(:timed_out)
-        expect(error.message).to include("lag-timeout-topic")
-      end
+      error = assert_raises(Rdkafka::RdkafkaError) { consumer.lag(list) }
+      assert_equal(:timed_out, error.code)
+      assert_includes(error.message, "lag-timeout-topic")
     end
 
     it "returns empty hashes without issuing the batched query when no partition has an offset" do
@@ -1228,9 +1344,9 @@ RSpec.describe Rdkafka::Consumer do
         l.add_topic("no-offsets-topic", 0..2)
       end
 
-      expect(consumer).not_to receive(:list_offsets)
+      consumer.expects(:list_offsets).never
 
-      expect(consumer.lag(list)).to eq("no-offsets-topic" => {})
+      assert_equal({ "no-offsets-topic" => {} }, consumer.lag(list))
     end
 
     it "reads the isolation level from the native config only once across lag calls" do
@@ -1240,7 +1356,14 @@ RSpec.describe Rdkafka::Consumer do
         l.add_topic_and_partitions_with_offsets(topic, 0 => 1)
       end
 
-      expect(Rdkafka::Bindings).to receive(:rd_kafka_conf_get).once.and_call_original
+      # Mocha cannot run code when a stub is called, so the real binding fills the value buffer
+      # inside the `with` matcher block
+      real_conf_get = Rdkafka::Bindings.method(:rd_kafka_conf_get)
+      Rdkafka::Bindings.expects(:rd_kafka_conf_get).once.returns(:config_ok).with do |*args|
+        real_conf_get.call(*args)
+
+        true
+      end
 
       consumer.lag(list, 30_000)
       consumer.lag(list, 30_000)
@@ -1255,7 +1378,8 @@ RSpec.describe Rdkafka::Consumer do
 
       consumer.close
 
-      expect { consumer.lag(list) }.to raise_error(Rdkafka::ClosedConsumerError, /lag/)
+      error = assert_raises(Rdkafka::ClosedConsumerError) { consumer.lag(list) }
+      assert_match(/lag/, error.message)
     end
   end
 
@@ -1274,10 +1398,11 @@ RSpec.describe Rdkafka::Consumer do
         }
       ).wait(max_wait_timeout_ms: 15_000)
 
-      expect(report).to be_a(Rdkafka::Admin::ListOffsetsReport)
+      assert_kind_of(Rdkafka::Admin::ListOffsetsReport, report)
 
       offsets = report.offsets.to_h { |result| [result[:partition], result[:offset]] }
-      expect(offsets).to eq(0 => 0, 1 => 1)
+
+      assert_equal({ 0 => 0, 1 => 1 }, offsets)
     end
 
     it "honors the isolation level" do
@@ -1288,7 +1413,33 @@ RSpec.describe Rdkafka::Consumer do
         isolation_level: Rdkafka::Bindings::RD_KAFKA_ISOLATION_LEVEL_READ_COMMITTED
       ).wait(max_wait_timeout_ms: 15_000)
 
-      expect(report.offsets.first[:offset]).to eq(1)
+      assert_equal(1, report.offsets.first[:offset])
+    end
+
+    context "when the request is never resolved" do
+      before { Rdkafka::Bindings.stubs(:rd_kafka_ListOffsets) }
+
+      it "fails its handle with destroy on close" do
+        handle = consumer.list_offsets({ topic => [{ partition: 0, offset: :latest }] })
+        consumer.close
+
+        error = assert_raises(Rdkafka::RdkafkaError) { handle.wait(max_wait_timeout_ms: 2_000) }
+        assert_equal(:destroy, error.code)
+      end
+    end
+
+    context "when the request was resolved but not waited for" do
+      it "keeps its result on close" do
+        producer.produce(topic: topic, payload: "p0a", partition: 0).wait
+
+        handle = consumer.list_offsets({ topic => [{ partition: 0, offset: :latest }] })
+        deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 15
+        sleep(0.01) while handle.pending? && Process.clock_gettime(Process::CLOCK_MONOTONIC) < deadline
+
+        consumer.close
+
+        assert_equal(1, handle.wait(max_wait_timeout_ms: 2_000).offsets.first[:offset])
+      end
     end
   end
 
@@ -1296,25 +1447,23 @@ RSpec.describe Rdkafka::Consumer do
     it "returns the current ClusterId" do
       consumer.subscribe(topic)
       wait_for_assignment(consumer)
-      expect(consumer.cluster_id).not_to be_empty
+
+      refute_empty(consumer.cluster_id)
     end
 
     it "passes the timeout through and frees the native string (no leak)" do
       native_string = FFI::MemoryPointer.from_string("test-cluster-id")
-      allow(Rdkafka::Bindings).to receive(:rd_kafka_clusterid).and_return(native_string)
-      allow(Rdkafka::Bindings).to receive(:rd_kafka_mem_free)
+      Rdkafka::Bindings.expects(:rd_kafka_clusterid).with(anything, 1_234).returns(native_string)
+      Rdkafka::Bindings.expects(:rd_kafka_mem_free).with(anything, native_string)
 
-      expect(consumer.cluster_id(1_234)).to eq("test-cluster-id")
-      expect(Rdkafka::Bindings).to have_received(:rd_kafka_clusterid).with(anything, 1_234)
-      expect(Rdkafka::Bindings).to have_received(:rd_kafka_mem_free).with(anything, native_string)
+      assert_equal("test-cluster-id", consumer.cluster_id(1_234))
     end
 
     it "returns nil and frees nothing when librdkafka returns NULL" do
-      allow(Rdkafka::Bindings).to receive(:rd_kafka_clusterid).and_return(FFI::Pointer::NULL)
-      allow(Rdkafka::Bindings).to receive(:rd_kafka_mem_free)
+      Rdkafka::Bindings.stubs(:rd_kafka_clusterid).returns(FFI::Pointer::NULL)
+      Rdkafka::Bindings.expects(:rd_kafka_mem_free).never
 
-      expect(consumer.cluster_id).to be_nil
-      expect(Rdkafka::Bindings).not_to have_received(:rd_kafka_mem_free)
+      assert_nil(consumer.cluster_id)
     end
   end
 
@@ -1322,24 +1471,23 @@ RSpec.describe Rdkafka::Consumer do
     it "returns the current MemberId" do
       consumer.subscribe(topic)
       wait_for_assignment(consumer)
-      expect(consumer.member_id).to start_with("rdkafka-")
+
+      assert_match(/\Ardkafka-/, consumer.member_id)
     end
 
     it "frees the native string (no leak)" do
       native_string = FFI::MemoryPointer.from_string("rdkafka-member-id")
-      allow(Rdkafka::Bindings).to receive(:rd_kafka_memberid).and_return(native_string)
-      allow(Rdkafka::Bindings).to receive(:rd_kafka_mem_free)
+      Rdkafka::Bindings.stubs(:rd_kafka_memberid).returns(native_string)
+      Rdkafka::Bindings.expects(:rd_kafka_mem_free).with(anything, native_string)
 
-      expect(consumer.member_id).to eq("rdkafka-member-id")
-      expect(Rdkafka::Bindings).to have_received(:rd_kafka_mem_free).with(anything, native_string)
+      assert_equal("rdkafka-member-id", consumer.member_id)
     end
 
     it "returns nil and frees nothing when librdkafka returns NULL" do
-      allow(Rdkafka::Bindings).to receive(:rd_kafka_memberid).and_return(FFI::Pointer::NULL)
-      allow(Rdkafka::Bindings).to receive(:rd_kafka_mem_free)
+      Rdkafka::Bindings.stubs(:rd_kafka_memberid).returns(FFI::Pointer::NULL)
+      Rdkafka::Bindings.expects(:rd_kafka_mem_free).never
 
-      expect(consumer.member_id).to be_nil
-      expect(Rdkafka::Bindings).not_to have_received(:rd_kafka_mem_free)
+      assert_nil(consumer.member_id)
     end
   end
 
@@ -1348,22 +1496,24 @@ RSpec.describe Rdkafka::Consumer do
       # Force topic creation before querying metadata
       topic
       result = consumer.metadata.topics.map { |t| t[:topic_name] }
-      expect(result).to include(topic)
+
+      assert_includes(result, topic)
     end
 
     it "returns metadata for the given topic" do
-      expect(consumer.metadata(topic).topics.first[:topic_name]).to eq(topic)
+      assert_equal(topic, consumer.metadata(topic).topics.first[:topic_name])
     end
   end
 
   describe "#poll" do
     it "returns nil if there is no subscription" do
-      expect(consumer.poll(1000)).to be_nil
+      assert_nil(consumer.poll(1000))
     end
 
     it "returns nil if there are no messages" do
       consumer.subscribe(topic)
-      expect(consumer.poll(1000)).to be_nil
+
+      assert_nil(consumer.poll(1000))
     end
 
     it "returns a message if there is one" do
@@ -1377,9 +1527,9 @@ RSpec.describe Rdkafka::Consumer do
       consumer.subscribe(topic)
       message = consumer.each { |m| break m }
 
-      expect(message).to be_a Rdkafka::Consumer::Message
-      expect(message.payload).to eq("payload 1")
-      expect(message.key).to eq("key 1")
+      assert_kind_of(Rdkafka::Consumer::Message, message)
+      assert_equal("payload 1", message.payload)
+      assert_equal("key 1", message.key)
     end
 
     it "raises an error when polling fails" do
@@ -1387,37 +1537,40 @@ RSpec.describe Rdkafka::Consumer do
         message[:err] = 20
       end
       message_pointer = message.to_ptr
-      expect(Rdkafka::Bindings).to receive(:rd_kafka_consumer_poll).and_return(message_pointer)
-      expect(Rdkafka::Bindings).to receive(:rd_kafka_message_destroy).with(message_pointer)
-      expect {
+      Rdkafka::Bindings.expects(:rd_kafka_consumer_poll).returns(message_pointer)
+      Rdkafka::Bindings.expects(:rd_kafka_message_destroy).with(message_pointer)
+      assert_raises(Rdkafka::RdkafkaError) do
         consumer.poll(100)
-      }.to raise_error Rdkafka::RdkafkaError
+      end
     end
 
     it "expect to raise error when polling non-existing topic" do
       missing_topic = SecureRandom.uuid
       consumer.subscribe(missing_topic)
 
-      expect {
+      error = assert_raises(Rdkafka::RdkafkaError) do
         5.times { consumer.poll(1_000) }
-      }.to raise_error(Rdkafka::RdkafkaError) { |error| expect(error.code).to eq(:unknown_topic_or_part) }
+      end
+      assert_equal(:unknown_topic_or_part, error.code)
     end
   end
 
   describe "#poll_nb" do
     it "returns nil if there is no subscription" do
-      expect(consumer.poll_nb).to be_nil
+      assert_nil(consumer.poll_nb)
     end
 
     it "returns nil if there are no messages" do
       consumer.subscribe(topic)
-      expect(consumer.poll_nb).to be_nil
+
+      assert_nil(consumer.poll_nb)
     end
 
     it "accepts a timeout parameter" do
       consumer.subscribe(topic)
-      expect(consumer.poll_nb(0)).to be_nil
-      expect(consumer.poll_nb(100)).to be_nil
+
+      assert_nil(consumer.poll_nb(0))
+      assert_nil(consumer.poll_nb(100))
     end
 
     it "returns a message if there is one" do
@@ -1443,28 +1596,30 @@ RSpec.describe Rdkafka::Consumer do
         sleep 0.1
       end
 
-      expect(message).to be_a Rdkafka::Consumer::Message
-      expect(message.payload).to eq("payload poll_nb")
-      expect(message.key).to eq("key poll_nb")
+      assert_kind_of(Rdkafka::Consumer::Message, message)
+      assert_equal("payload poll_nb", message.payload)
+      assert_equal("key poll_nb", message.key)
     end
 
     it "raises an error when polling fails" do
-      message = Rdkafka::Bindings::Message.new.tap do |message|
-        message[:err] = 20
+      native_message = Rdkafka::Bindings::Message.new.tap do |msg|
+        msg[:err] = 20
       end
-      message_pointer = message.to_ptr
-      expect(Rdkafka::Bindings).to receive(:rd_kafka_consumer_poll_nb).and_return(message_pointer)
-      expect(Rdkafka::Bindings).to receive(:rd_kafka_message_destroy).with(message_pointer)
-      expect {
+      message_pointer = native_message.to_ptr
+      Rdkafka::Bindings.expects(:rd_kafka_consumer_poll_nb).returns(message_pointer)
+      Rdkafka::Bindings.expects(:rd_kafka_message_destroy).with(message_pointer)
+
+      assert_raises(Rdkafka::RdkafkaError) do
         consumer.poll_nb
-      }.to raise_error Rdkafka::RdkafkaError
+      end
     end
 
     context "when consumer is closed" do
       before { consumer.close }
 
       it "raises ClosedConsumerError" do
-        expect { consumer.poll_nb }.to raise_error(Rdkafka::ClosedConsumerError, /poll_nb/)
+        error = assert_raises(Rdkafka::ClosedConsumerError) { consumer.poll_nb }
+        assert_match(/poll_nb/, error.message)
       end
     end
   end
@@ -1478,9 +1633,10 @@ RSpec.describe Rdkafka::Consumer do
       ).wait
 
       message = wait_for_message(topic: topic, consumer: consumer, delivery_report: report)
-      expect(message).to be
-      expect(message.key).to eq("key headers")
-      expect(message.headers).to include("foo" => "bar")
+
+      refute_nil(message)
+      assert_equal("key headers", message.key)
+      assert_equal("bar", message.headers.fetch("foo"))
     end
 
     it "returns message with headers using string keys (when produced with string keys)" do
@@ -1491,9 +1647,10 @@ RSpec.describe Rdkafka::Consumer do
       ).wait
 
       message = wait_for_message(topic: topic, consumer: consumer, delivery_report: report)
-      expect(message).to be
-      expect(message.key).to eq("key headers")
-      expect(message.headers).to include("foo" => "bar")
+
+      refute_nil(message)
+      assert_equal("key headers", message.key)
+      assert_equal("bar", message.headers.fetch("foo"))
     end
 
     it "returns message with no headers" do
@@ -1504,13 +1661,14 @@ RSpec.describe Rdkafka::Consumer do
       ).wait
 
       message = wait_for_message(topic: topic, consumer: consumer, delivery_report: report)
-      expect(message).to be
-      expect(message.key).to eq("key no headers")
-      expect(message.headers).to be_empty
+
+      refute_nil(message)
+      assert_equal("key no headers", message.key)
+      assert_empty(message.headers)
     end
 
     it "raises an error when message headers aren't readable" do
-      expect(Rdkafka::Bindings).to receive(:rd_kafka_message_headers).with(any_args).and_return(1)
+      Rdkafka::Bindings.expects(:rd_kafka_message_headers).returns(1)
 
       report = producer.produce(
         topic: topic,
@@ -1518,16 +1676,15 @@ RSpec.describe Rdkafka::Consumer do
         headers: nil
       ).wait
 
-      expect {
+      error = assert_raises(Rdkafka::RdkafkaError) do
         wait_for_message(topic: topic, consumer: consumer, delivery_report: report)
-      }.to raise_error do |err|
-        expect(err).to be_instance_of(Rdkafka::RdkafkaError)
-        expect(err.message).to start_with("Error reading message headers")
       end
+      assert_instance_of(Rdkafka::RdkafkaError, error)
+      assert(error.message.start_with?("Error reading message headers"))
     end
 
     it "raises an error when the first message header aren't readable" do
-      expect(Rdkafka::Bindings).to receive(:rd_kafka_header_get_all).with(any_args).and_return(1)
+      Rdkafka::Bindings.expects(:rd_kafka_header_get_all).returns(1)
 
       report = producer.produce(
         topic: topic,
@@ -1535,12 +1692,11 @@ RSpec.describe Rdkafka::Consumer do
         headers: { foo: "bar" }
       ).wait
 
-      expect {
+      error = assert_raises(Rdkafka::RdkafkaError) do
         wait_for_message(topic: topic, consumer: consumer, delivery_report: report)
-      }.to raise_error do |err|
-        expect(err).to be_instance_of(Rdkafka::RdkafkaError)
-        expect(err.message).to start_with("Error reading a message header at index 0")
       end
+      assert_instance_of(Rdkafka::RdkafkaError, error)
+      assert(error.message.start_with?("Error reading a message header at index 0"))
     end
   end
 
@@ -1560,7 +1716,7 @@ RSpec.describe Rdkafka::Consumer do
       consumer.subscribe(topic)
       # Check the first 10 messages. Then close the consumer, which should break the each loop.
       consumer.each_with_index do |message, i|
-        expect(message).to be_a Rdkafka::Consumer::Message
+        assert_kind_of(Rdkafka::Consumer::Message, message)
         break if i == 9
       end
       consumer.close
@@ -1569,23 +1725,23 @@ RSpec.describe Rdkafka::Consumer do
 
   describe "#each_batch" do
     it "expect to raise an error" do
-      expect do
+      assert_raises(NotImplementedError) do
         consumer.each_batch {}
-      end.to raise_error(NotImplementedError)
+      end
     end
   end
 
   describe "#offsets_for_times" do
     it "raises when not TopicPartitionList" do
-      expect { consumer.offsets_for_times([]) }.to raise_error(TypeError)
+      assert_raises(TypeError) { consumer.offsets_for_times([]) }
     end
 
     it "raises an error when offsets_for_times fails" do
       tpl = Rdkafka::Consumer::TopicPartitionList.new
 
-      expect(Rdkafka::Bindings).to receive(:rd_kafka_offsets_for_times).and_return(7)
+      Rdkafka::Bindings.expects(:rd_kafka_offsets_for_times).returns(7)
 
-      expect { consumer.offsets_for_times(tpl) }.to raise_error(Rdkafka::RdkafkaError)
+      assert_raises(Rdkafka::RdkafkaError) { consumer.offsets_for_times(tpl) }
     end
 
     context "when subscribed" do
@@ -1596,7 +1752,8 @@ RSpec.describe Rdkafka::Consumer do
 
         # 1. partitions are assigned
         wait_for_assignment(consumer)
-        expect(consumer.assignment).not_to be_empty
+
+        refute_empty(consumer.assignment)
 
         # 2. eat unrelated messages
         while consumer.poll(timeout) do; end
@@ -1633,7 +1790,7 @@ RSpec.describe Rdkafka::Consumer do
 
         tpl_response = consumer.offsets_for_times(tpl)
 
-        expect(tpl_response.to_h[topic][0].offset).to eq message.offset
+        assert_equal(message.offset, tpl_response.to_h[topic][0].offset)
       end
     end
   end
@@ -1660,9 +1817,11 @@ RSpec.describe Rdkafka::Consumer do
     it "expect to run events_poll, operate and propagate stats on events_poll and not poll" do
       consumer.subscribe(topic)
       consumer.poll(1_000)
-      expect(stats).to be_empty
+
+      assert_empty(stats)
       consumer.events_poll(-1)
-      expect(stats).not_to be_empty
+
+      refute_empty(stats)
     end
   end
 
@@ -1688,27 +1847,31 @@ RSpec.describe Rdkafka::Consumer do
     it "returns the number of events processed" do
       consumer.subscribe(topic)
       result = consumer.events_poll_nb
-      expect(result).to be_a(Integer)
-      expect(result).to be >= 0
+
+      assert_kind_of(Integer, result)
+      assert_operator(result, :>=, 0)
     end
 
     it "accepts a timeout parameter" do
       consumer.subscribe(topic)
-      expect(consumer.events_poll_nb(0)).to be >= 0
-      expect(consumer.events_poll_nb(100)).to be >= 0
+
+      assert_operator(consumer.events_poll_nb(0), :>=, 0)
+      assert_operator(consumer.events_poll_nb(100), :>=, 0)
     end
 
     it "processes events without releasing GVL" do
       consumer.subscribe(topic)
       consumer.poll(1_000)
-      expect(stats).to be_empty
+
+      assert_empty(stats)
 
       # Wait for statistics to be ready
       sleep 0.6
 
       # Non-blocking poll should also process stats events
       consumer.events_poll_nb(100)
-      expect(stats).not_to be_empty
+
+      refute_empty(stats)
     end
   end
 
@@ -1718,7 +1881,7 @@ RSpec.describe Rdkafka::Consumer do
     after { Rdkafka::Bindings.rd_kafka_consumer_group_metadata_destroy(pointer) }
 
     it "expect to return a pointer" do
-      expect(pointer).to be_a(FFI::Pointer)
+      assert_kind_of(FFI::Pointer, pointer)
     end
   end
 
@@ -1750,10 +1913,13 @@ RSpec.describe Rdkafka::Consumer do
       it "gets notifications" do
         notify_listener(listener, topic: topic)
 
-        expect(listener.queue).to eq([
-          [:assign, topic, 0, 1, 2],
-          [:revoke, topic, 0, 1, 2]
-        ])
+        assert_equal(
+          [
+            [:assign, topic, 0, 1, 2],
+            [:revoke, topic, 0, 1, 2]
+          ],
+          listener.queue
+        )
       end
     end
 
@@ -1775,7 +1941,7 @@ RSpec.describe Rdkafka::Consumer do
       it "handles callback exceptions" do
         notify_listener(listener, topic: topic)
 
-        expect(listener.queue).to eq([:assigned, :revoked])
+        assert_equal([:assigned, :revoked], listener.queue)
       end
     end
   end
@@ -1822,13 +1988,15 @@ RSpec.describe Rdkafka::Consumer do
 
       error, list = wait_for_commit_result(consumer, results)
 
-      expect(error).to be_nil
-      expect(list).to be_frozen
-      expect(list.to_h[topic].map { |partition| [partition.partition, partition.offset, partition.err] })
-        .to contain_exactly(
+      assert_nil(error)
+      assert_predicate(list, :frozen?)
+      assert_equal(
+        [
           [0, 1, Rdkafka::Bindings::RD_KAFKA_RESP_ERR_NO_ERROR],
           [1, 2, Rdkafka::Bindings::RD_KAFKA_RESP_ERR_NO_ERROR]
-        )
+        ],
+        list.to_h[topic].map { |partition| [partition.partition, partition.offset, partition.err] }.sort
+      )
     end
 
     it "gets the error and the partition errors of a failed async commit" do
@@ -1838,10 +2006,12 @@ RSpec.describe Rdkafka::Consumer do
 
       error, list = wait_for_commit_result(consumer, results)
 
-      expect(error).to be_a(Rdkafka::RdkafkaError)
-      expect(error.code).to eq(:unknown_topic_or_part)
-      expect(list.to_h[missing_topic].map { |partition| Rdkafka::RdkafkaError.new(partition.err).code })
-        .to eq([:unknown_topic_or_part])
+      assert_kind_of(Rdkafka::RdkafkaError, error)
+      assert_equal(:unknown_topic_or_part, error.code)
+      assert_equal(
+        [:unknown_topic_or_part],
+        list.to_h[missing_topic].map { |partition| Rdkafka::RdkafkaError.new(partition.err).code }
+      )
     end
 
     it "gets the result of a sync commit" do
@@ -1849,8 +2019,8 @@ RSpec.describe Rdkafka::Consumer do
 
       error, list = wait_for_commit_result(consumer, results)
 
-      expect(error).to be_nil
-      expect(list.to_h[topic].map(&:offset)).to eq([3])
+      assert_nil(error)
+      assert_equal([3], list.to_h[topic].map(&:offset))
     end
 
     it "gets the result of an async commit when the consumer closes before a poll" do
@@ -1859,8 +2029,8 @@ RSpec.describe Rdkafka::Consumer do
 
       error, list = results.pop(true)
 
-      expect(error).to be_nil
-      expect(list.to_h[topic].map(&:offset)).to eq([4])
+      assert_nil(error)
+      assert_equal([4], list.to_h[topic].map(&:offset))
     end
 
     context "with consumer_poll_set false" do
@@ -1876,8 +2046,8 @@ RSpec.describe Rdkafka::Consumer do
 
         error, list = wait_for_commit_result(consumer, results, poll_method: :events_poll)
 
-        expect(error).to be_nil
-        expect(list.to_h[topic].map(&:offset)).to eq([5])
+        assert_nil(error)
+        assert_equal([5], list.to_h[topic].map(&:offset))
       end
     end
 
@@ -1892,13 +2062,13 @@ RSpec.describe Rdkafka::Consumer do
       end
 
       it "logs the exception and keeps polling" do
-        allow(Rdkafka::Config.logger).to receive(:error)
+        Rdkafka::Config.logger.stubs(:error)
+        Rdkafka::Config.logger.expects(:error).with("Unhandled exception: RuntimeError - boom").at_least_once
 
         consumer.commit(offsets_list(topic, 0 => 1), true)
 
-        expect(wait_for_commit_result(consumer, results).first).to be_nil
-        expect { consumer.poll(100) }.not_to raise_error
-        expect(Rdkafka::Config.logger).to have_received(:error).with("Unhandled exception: RuntimeError - boom")
+        assert_nil(wait_for_commit_result(consumer, results).first)
+        consumer.poll(100)
       end
     end
 
@@ -1918,27 +2088,34 @@ RSpec.describe Rdkafka::Consumer do
 
         error, list = wait_for_commit_result(consumer, results)
 
-        expect(error.code).to eq(:unknown_topic_or_part)
-        expect(list).to be_frozen
-        expect(list.to_h[missing_topic].map { |partition| Rdkafka::RdkafkaError.new(partition.err).code })
-          .to eq([:unknown_topic_or_part])
+        assert_equal(:unknown_topic_or_part, error.code)
+        assert_predicate(list, :frozen?)
+        assert_equal(
+          [:unknown_topic_or_part],
+          list.to_h[missing_topic].map { |partition| Rdkafka::RdkafkaError.new(partition.err).code }
+        )
       end
 
       it "does not build the list of a successful commit" do
-        allow(Rdkafka::Consumer::TopicPartitionList).to receive(:from_native_tpl).and_call_original
+        builds = 0
+        # Mocha has no call-through. The test reads only the error, so a stand-in list is enough.
+        Rdkafka::Consumer::TopicPartitionList
+          .stubs(:from_native_tpl)
+          .with { builds += 1 }
+          .returns(Rdkafka::Consumer::TopicPartitionList.new)
 
         consumer.commit(offsets_list(topic, 0 => 1), true)
         # Results are served in order, so the failed one comes after the successful one
         consumer.commit(offsets_list(TestTopics.non_existing, 0 => 1), true)
 
-        expect(wait_for_commit_result(consumer, results).first.code).to eq(:unknown_topic_or_part)
-        expect(results).to be_empty
-        expect(Rdkafka::Consumer::TopicPartitionList).to have_received(:from_native_tpl).once
+        assert_equal(:unknown_topic_or_part, wait_for_commit_result(consumer, results).first.code)
+        assert_empty(results)
+        assert_equal(1, builds)
       end
     end
 
     context "with a listener for every commit and for failed commits" do
-      let(:failures) { Queue.new }
+      let(:failed_results) { Queue.new }
       let(:listener) do
         Struct.new(:results, :failures) do
           def on_offsets_committed(error, list)
@@ -1948,21 +2125,151 @@ RSpec.describe Rdkafka::Consumer do
           def on_offsets_commit_failed(error, list)
             failures << [error, list]
           end
-        end.new(results, failures)
+        end.new(results, failed_results)
       end
 
       it "does not report a commit with nothing new as failed" do
         consumer.commit(nil, true)
 
-        expect(wait_for_commit_result(consumer, results).first.code).to eq(:no_offset)
-        expect(failures).to be_empty
+        assert_equal(:no_offset, wait_for_commit_result(consumer, results).first.code)
+        assert_empty(failed_results)
       end
 
       it "reports a failed commit to both methods" do
         consumer.commit(offsets_list(TestTopics.non_existing, 0 => 1), true)
 
-        expect(wait_for_commit_result(consumer, results).first.code).to eq(:unknown_topic_or_part)
-        expect(failures.pop(true).first.code).to eq(:unknown_topic_or_part)
+        assert_equal(:unknown_topic_or_part, wait_for_commit_result(consumer, results).first.code)
+        assert_equal(:unknown_topic_or_part, failed_results.pop(true).first.code)
+      end
+    end
+
+    context "with a listener for successful commits only" do
+      let(:listener) do
+        Struct.new(:results) do
+          def on_offsets_commit_succeeded(list)
+            results << [nil, list]
+          end
+        end.new(results)
+      end
+      let(:build_state) { { active: true, builds: 0 } }
+
+      after { build_state[:active] = false }
+
+      it "gets the offsets of a successful commit" do
+        consumer.commit(offsets_list(topic, 0 => 3), true)
+
+        error, list = wait_for_commit_result(consumer, results)
+
+        assert_nil(error)
+        assert_predicate(list, :frozen?)
+        assert_equal([3], list.to_h[topic].map(&:offset))
+      end
+
+      it "does not build the list of a failed commit or of a commit with nothing new" do
+        # Mocha has no call-through and the test reads the built list, so a prepended module
+        # counts the builds. It cannot be removed, so it counts only while this test runs.
+        state = build_state
+        Rdkafka::Consumer::TopicPartitionList.singleton_class.prepend(
+          Module.new do
+            define_method(:from_native_tpl) do |pointer|
+              state[:builds] += 1 if state[:active]
+
+              super(pointer)
+            end
+          end
+        )
+
+        consumer.commit(offsets_list(TestTopics.non_existing, 0 => 1), true)
+        consumer.commit(nil, true)
+        # Results are served in order, so the successful one comes after the other two
+        consumer.commit(offsets_list(topic, 0 => 1), true)
+
+        assert_equal([1], wait_for_commit_result(consumer, results).last.to_h[topic].map(&:offset))
+        assert_empty(results)
+        assert_equal(1, state[:builds])
+      end
+    end
+
+    context "with a listener for successful commits that does not want them now" do
+      let(:listener) do
+        Struct.new(:results) do
+          def offsets_commit_succeeded_listened?
+            false
+          end
+
+          def on_offsets_commit_succeeded(list)
+            results << list
+          end
+
+          def on_offsets_commit_failed(error, list)
+            results << error
+          end
+        end.new(results)
+      end
+
+      it "does not call it and does not build the list of a successful commit" do
+        builds = 0
+        # Mocha has no call-through. The test reads only the error, so a stand-in list is enough.
+        Rdkafka::Consumer::TopicPartitionList
+          .stubs(:from_native_tpl)
+          .with { builds += 1 }
+          .returns(Rdkafka::Consumer::TopicPartitionList.new)
+
+        consumer.commit(offsets_list(topic, 0 => 1), true)
+        # Results are served in order, so the failed one comes after the successful one
+        consumer.commit(offsets_list(TestTopics.non_existing, 0 => 1), true)
+
+        assert_equal(:unknown_topic_or_part, wait_for_commit_result(consumer, results).code)
+        assert_empty(results)
+        assert_equal(1, builds)
+      end
+    end
+
+    context "with a listener for successful commits that raises" do
+      let(:listener) do
+        Struct.new(:results) do
+          def on_offsets_commit_succeeded(list)
+            results << list
+            raise "boom"
+          end
+        end.new(results)
+      end
+
+      it "logs the exception and keeps polling" do
+        Rdkafka::Config.logger.stubs(:error)
+        Rdkafka::Config.logger.expects(:error).with("Unhandled exception: RuntimeError - boom").at_least_once
+
+        consumer.commit(offsets_list(topic, 0 => 1), true)
+
+        assert_equal([1], wait_for_commit_result(consumer, results).to_h[topic].map(&:offset))
+        consumer.poll(100)
+      end
+    end
+
+    context "with a listener whose check for successful commits raises" do
+      let(:listener) do
+        Struct.new(:results) do
+          def offsets_commit_succeeded_listened?
+            results << :checked
+            raise "boom"
+          end
+
+          def on_offsets_commit_succeeded(list)
+            results << list
+          end
+        end.new(results)
+      end
+
+      it "logs the exception, skips the commit and keeps polling" do
+        Rdkafka::Config.logger.stubs(:error)
+        Rdkafka::Config.logger.expects(:error).with("Unhandled exception: RuntimeError - boom").at_least_once
+
+        consumer.commit(offsets_list(topic, 0 => 1), true)
+
+        assert_equal(:checked, wait_for_commit_result(consumer, results))
+        consumer.poll(100)
+
+        assert_empty(results)
       end
     end
 
@@ -1977,23 +2284,21 @@ RSpec.describe Rdkafka::Consumer do
       end
 
       it "logs the exception and keeps polling" do
-        allow(Rdkafka::Config.logger).to receive(:error)
+        Rdkafka::Config.logger.stubs(:error)
+        Rdkafka::Config.logger.expects(:error).with("Unhandled exception: RuntimeError - boom").at_least_once
 
         consumer.commit(offsets_list(TestTopics.non_existing, 0 => 1), true)
 
-        expect(wait_for_commit_result(consumer, results).first.code).to eq(:unknown_topic_or_part)
-        expect { consumer.poll(100) }.not_to raise_error
-        expect(Rdkafka::Config.logger).to have_received(:error).with("Unhandled exception: RuntimeError - boom")
+        assert_equal(:unknown_topic_or_part, wait_for_commit_result(consumer, results).first.code)
+        consumer.poll(100)
       end
     end
 
     context "without a listener" do
       it "does not set the native callback" do
-        allow(Rdkafka::Bindings).to receive(:rd_kafka_conf_set_offset_commit_cb).and_call_original
+        Rdkafka::Bindings.expects(:rd_kafka_conf_set_offset_commit_cb).never
 
         rdkafka_consumer_config.consumer.close
-
-        expect(Rdkafka::Bindings).not_to have_received(:rd_kafka_conf_set_offset_commit_cb)
       end
     end
   end
@@ -2022,13 +2327,14 @@ RSpec.describe Rdkafka::Consumer do
       list_offsets: [{}]
     }.each do |method, args|
       it "raises an exception if #{method} is called" do
-        expect {
+        error = assert_raises(Rdkafka::ClosedConsumerError) do
           if args.nil?
             consumer.public_send(method)
           else
             consumer.public_send(method, *args)
           end
-        }.to raise_exception(Rdkafka::ClosedConsumerError, /#{method}/)
+        end
+        assert_match(/#{method}/, error.message)
       end
     end
   end
@@ -2078,15 +2384,18 @@ RSpec.describe Rdkafka::Consumer do
         consumer.subscribe(topic)
         # Check the first 10 messages. Then close the consumer, which should break the each loop.
         consumer.each_with_index do |message, i|
-          expect(message).to be_a Rdkafka::Consumer::Message
+          assert_kind_of(Rdkafka::Consumer::Message, message)
           break if i == 9
         end
       end
 
-      expect(listener.queue).to eq([
-        [:assign, topic, 0, 1, 2],
-        [:revoke, topic, 0, 1, 2]
-      ])
+      assert_equal(
+        [
+          [:assign, topic, 0, 1, 2],
+          [:revoke, topic, 0, 1, 2]
+        ],
+        listener.queue
+      )
     end
   end
 
@@ -2098,36 +2407,40 @@ RSpec.describe Rdkafka::Consumer do
           lifetime_ms: Time.now.to_i * 1000 + 900 * 1000,
           principal_name: "kafka-cluster"
         )
-        expect(response).to eq(Rdkafka::Bindings::RD_KAFKA_RESP_ERR__STATE)
+
+        assert_equal(Rdkafka::Bindings::RD_KAFKA_RESP_ERR__STATE, response)
       end
     end
 
     context "when sasl configured" do
-      before do
-        $consumer_sasl = rdkafka_producer_config(
+      let(:consumer_sasl) do
+        rdkafka_producer_config(
           "security.protocol": "sasl_ssl",
           "sasl.mechanisms": "OAUTHBEARER"
         ).consumer
       end
 
+      before { consumer_sasl }
+
       after do
-        $consumer_sasl.close
+        consumer_sasl.close
       end
 
       context "without extensions" do
         it "succeeds" do
-          response = $consumer_sasl.oauthbearer_set_token(
+          response = consumer_sasl.oauthbearer_set_token(
             token: "foo",
             lifetime_ms: Time.now.to_i * 1000 + 900 * 1000,
             principal_name: "kafka-cluster"
           )
-          expect(response).to eq(0)
+
+          assert_equal(0, response)
         end
       end
 
       context "with extensions" do
         it "succeeds" do
-          response = $consumer_sasl.oauthbearer_set_token(
+          response = consumer_sasl.oauthbearer_set_token(
             token: "foo",
             lifetime_ms: Time.now.to_i * 1000 + 900 * 1000,
             principal_name: "kafka-cluster",
@@ -2135,7 +2448,8 @@ RSpec.describe Rdkafka::Consumer do
               "foo" => "bar"
             }
           )
-          expect(response).to eq(0)
+
+          assert_equal(0, response)
         end
       end
     end
@@ -2162,10 +2476,10 @@ RSpec.describe Rdkafka::Consumer do
       eof_error
     end
 
-    def expect_eof_error(error)
-      expect(error).not_to be_nil
-      expect(error.code).to eq(:partition_eof)
-      expect(error.is_partition_eof?).to be(true)
+    def assert_eof_error(error)
+      refute_nil(error)
+      assert_equal(:partition_eof, error.code)
+      assert_same(true, error.is_partition_eof?)
     end
 
     before do
@@ -2174,12 +2488,14 @@ RSpec.describe Rdkafka::Consumer do
 
     it "raises :partition_eof via #poll" do
       error = collect_eof_error(consumer) { consumer.poll(100) }
-      expect_eof_error(error)
+
+      assert_eof_error(error)
     end
 
     it "raises :partition_eof via #poll_nb" do
       error = collect_eof_error(consumer) { consumer.poll_nb(100) }
-      expect_eof_error(error)
+
+      assert_eof_error(error)
     end
 
     it "raises :partition_eof via #poll_nb_each" do
@@ -2187,7 +2503,8 @@ RSpec.describe Rdkafka::Consumer do
         consumer.poll_nb_each { |_| }
         sleep 0.05
       end
-      expect_eof_error(error)
+
+      assert_eof_error(error)
     end
 
     it "returns :partition_eof via #poll_batch" do
@@ -2200,7 +2517,8 @@ RSpec.describe Rdkafka::Consumer do
         eof_error = results.find { |r| r.is_a?(Rdkafka::RdkafkaError) && r.is_partition_eof? }
         break if eof_error
       end
-      expect_eof_error(eof_error)
+
+      assert_eof_error(eof_error)
     end
 
     it "returns :partition_eof via #poll_batch_nb" do
@@ -2213,7 +2531,8 @@ RSpec.describe Rdkafka::Consumer do
         eof_error = results.find { |r| r.is_a?(Rdkafka::RdkafkaError) && r.is_partition_eof? }
         break if eof_error
       end
-      expect_eof_error(eof_error)
+
+      assert_eof_error(eof_error)
     end
   end
 
@@ -2223,8 +2542,8 @@ RSpec.describe Rdkafka::Consumer do
     let(:consumer) { rdkafka_consumer_config("enable.auto.commit": false).consumer }
     let(:producer) { rdkafka_producer_config.producer }
 
-    # A failed example must not leave the producer thread running: its client would keep
-    # emitting statistics into the global callback of the specs that run after it
+    # A failed test must not leave the producer thread running: its client would keep
+    # emitting statistics into the global callback of the tests that run after it
     after do
       @stop_producing = true
       # `join` re-raises an error the producer thread died with
@@ -2238,86 +2557,83 @@ RSpec.describe Rdkafka::Consumer do
       consumer.subscribe(topic)
       wait_for_assignment(consumer)
 
+      messages_count = 60
       messages_consumed = 0
       start_time = Time.now
+      # `let` is not thread-safe, so the producer is built before the thread uses it
+      producer
 
-      # Producer thread - sends message every second
+      # A fixed count, so a slow delivery on a loaded runner cannot lower the total. Sends are
+      # paced against the start time to keep production spread over the 60 seconds
       @producer_thread = Thread.new do
-        counter = 0
-        while !@stop_producing && Time.now - start_time < 60
+        messages_count.times do |counter|
+          break if @stop_producing
+
           producer.produce(
             topic: topic,
             payload: "payload #{counter}",
             key: "key #{counter}",
             partition: 0
           ).wait
-          counter += 1
-          sleep(1)
+
+          delay = start_time + counter + 1 - Time.now
+          sleep(delay) if delay.positive?
         end
       end
 
-      # Consumer loop. Keep polling until the producer is done AND the backlog is drained, so a
-      # slow rebalance or a slow broker does not clip the tail of messages produced near the 60s
-      # mark (which previously landed just under the threshold on loaded runners). Bounded well
-      # above 60s so a genuinely broken consumer still fails fast instead of hanging.
-      drain_deadline = start_time + 90
-      loop do
+      # Bounded above 60s so a broken consumer fails instead of hanging
+      drain_deadline = start_time + 80
+      while messages_consumed < messages_count && Time.now < drain_deadline
         message = consumer.poll(1000)
-        if message
-          expect(message).to be_a Rdkafka::Consumer::Message
-          expect(message.topic).to eq(topic)
-          messages_consumed += 1
-          consumer.commit if messages_consumed % 10 == 0
-        end
+        next unless message
 
-        break if Time.now >= drain_deadline
-        # Once producing has stopped, a full poll timeout with no message means we are caught up.
-        break if !@producer_thread.alive? && message.nil?
+        assert_kind_of(Rdkafka::Consumer::Message, message)
+        assert_equal(topic, message.topic)
+        messages_consumed += 1
+        consumer.commit if messages_consumed % 10 == 0
       end
 
+      @stop_producing = true
       @producer_thread.join
 
-      expect(messages_consumed).to be > 50 # Should consume most messages
+      assert_equal(messages_count, messages_consumed)
     end
   end
 
   describe "#events_poll_nb_each" do
     it "does not raise when queue is empty" do
-      expect { consumer.events_poll_nb_each { |_| } }.not_to raise_error
+      consumer.events_poll_nb_each { |_| }
     end
 
     it "yields the count after each poll" do
       counts = []
       # Stub to return events, then zero
-      call_count = 0
-      allow(Rdkafka::Bindings).to receive(:rd_kafka_poll_nb) do
-        call_count += 1
-        (call_count <= 2) ? 1 : 0
-      end
+      Rdkafka::Bindings.stubs(:rd_kafka_poll_nb).returns(1, 1, 0)
 
       consumer.events_poll_nb_each { |count| counts << count }
 
-      expect(counts).to eq([1, 1])
+      assert_equal([1, 1], counts)
     end
 
     it "stops when block returns :stop" do
       iterations = 0
       # Stub to always return events
-      allow(Rdkafka::Bindings).to receive(:rd_kafka_poll_nb).and_return(1)
+      Rdkafka::Bindings.stubs(:rd_kafka_poll_nb).returns(1)
 
       consumer.events_poll_nb_each do |_count|
         iterations += 1
         :stop if iterations >= 3
       end
 
-      expect(iterations).to eq(3)
+      assert_equal(3, iterations)
     end
 
     context "when consumer is closed" do
       before { consumer.close }
 
       it "raises ClosedConsumerError" do
-        expect { consumer.events_poll_nb_each { |_| } }.to raise_error(Rdkafka::ClosedConsumerError, /events_poll_nb_each/)
+        error = assert_raises(Rdkafka::ClosedConsumerError) { consumer.events_poll_nb_each { |_| } }
+        assert_match(/events_poll_nb_each/, error.message)
       end
     end
   end
@@ -2330,7 +2646,8 @@ RSpec.describe Rdkafka::Consumer do
 
       messages = []
       consumer.poll_nb_each { |msg| messages << msg }
-      expect(messages).to be_a(Array)
+
+      assert_kind_of(Array, messages)
     end
 
     it "yields messages and respects :stop" do
@@ -2360,7 +2677,7 @@ RSpec.describe Rdkafka::Consumer do
         :stop if messages.size >= 1
       end
 
-      expect(messages.size).to eq(1)
+      assert_equal(1, messages.size)
     end
 
     it "properly cleans up message pointers" do
@@ -2371,28 +2688,28 @@ RSpec.describe Rdkafka::Consumer do
       sleep 2
 
       # This should not leak memory - message_destroy is called in ensure
-      expect {
-        consumer.poll_nb_each { |_| }
-      }.not_to raise_error
+      consumer.poll_nb_each { |_| }
     end
 
     context "when consumer is closed" do
       before { consumer.close }
 
       it "raises ClosedConsumerError" do
-        expect { consumer.poll_nb_each { |_| } }.to raise_error(Rdkafka::ClosedConsumerError, /poll_nb_each/)
+        error = assert_raises(Rdkafka::ClosedConsumerError) { consumer.poll_nb_each { |_| } }
+        assert_match(/poll_nb_each/, error.message)
       end
     end
   end
 
   describe "#poll_batch" do
     it "returns empty array if there is no subscription" do
-      expect(consumer.poll_batch(1000, max_items: 10)).to eq([])
+      assert_equal([], consumer.poll_batch(1000, max_items: 10))
     end
 
     it "returns empty array if there are no messages" do
       consumer.subscribe(topic)
-      expect(consumer.poll_batch(1000, max_items: 10)).to eq([])
+
+      assert_equal([], consumer.poll_batch(1000, max_items: 10))
     end
 
     it "returns messages if there are some" do
@@ -2414,11 +2731,11 @@ RSpec.describe Rdkafka::Consumer do
         messages.concat(consumer.poll_batch(1000, max_items: 10))
       end
 
-      expect(messages.size).to eq(3)
+      assert_equal(3, messages.size)
       messages.each do |message|
-        expect(message).to be_a(Rdkafka::Consumer::Message)
+        assert_kind_of(Rdkafka::Consumer::Message, message)
       end
-      expect(messages.map(&:payload)).to contain_exactly("payload 0", "payload 1", "payload 2")
+      assert_equal(["payload 0", "payload 1", "payload 2"], messages.map(&:payload).sort)
     end
 
     it "surfaces a per-message build error inline and keeps the rest of the batch" do
@@ -2430,28 +2747,39 @@ RSpec.describe Rdkafka::Consumer do
 
       # Fail building exactly one message (a header read error). Before the fix this raised out of
       # poll_batch and discarded every message already built; now it is returned inline.
-      call = 0
-      allow(Rdkafka::Consumer::Headers).to receive(:from_native).and_wrap_original do |original, *args|
-        call += 1
-        raise Rdkafka::RdkafkaError.new(-185, "Error reading message headers") if call == 2
+      # A prepended module cannot be removed, so it fails a build only while this test runs.
+      state = { active: true, call: 0 }
+      Rdkafka::Consumer::Headers.singleton_class.prepend(
+        Module.new do
+          define_method(:from_native) do |native_message|
+            if state[:active]
+              state[:call] += 1
+              raise Rdkafka::RdkafkaError.new(-185, "Error reading message headers") if state[:call] == 2
+            end
 
-        original.call(*args)
-      end
+            super(native_message)
+          end
+        end
+      )
 
-      consumer.subscribe(topic)
+      begin
+        consumer.subscribe(topic)
 
-      results = []
-      deadline = Time.now + 30
-      while results.size < 3 && Time.now < deadline
-        results.concat(consumer.poll_batch(1000, max_items: 10))
+        results = []
+        deadline = Time.now + 30
+        while results.size < 3 && Time.now < deadline
+          results.concat(consumer.poll_batch(1000, max_items: 10))
+        end
+      ensure
+        state[:active] = false
       end
 
       built = results.select { |r| r.is_a?(Rdkafka::Consumer::Message) }
       errors = results.select { |r| r.is_a?(Rdkafka::RdkafkaError) }
 
-      expect(results.size).to eq(3)
-      expect(built.size).to eq(2)
-      expect(errors.size).to eq(1)
+      assert_equal(3, results.size)
+      assert_equal(2, built.size)
+      assert_equal(1, errors.size)
     end
 
     it "respects max_items" do
@@ -2473,12 +2801,14 @@ RSpec.describe Rdkafka::Consumer do
       while first.nil? && Time.now < deadline
         first = consumer.poll(1000)
       end
-      expect(first).not_to be_nil
+
+      refute_nil(first)
 
       sleep 1
 
       batch = consumer.poll_batch(1000, max_items: 3)
-      expect(batch.size).to be <= 3
+
+      assert_operator(batch.size, :<=, 3)
     end
 
     it "destroys each native message exactly once when building one raises a non-RdkafkaError" do
@@ -2488,36 +2818,38 @@ RSpec.describe Rdkafka::Consumer do
       buffer = FFI::MemoryPointer.new(:pointer, messages.size)
       messages.each_with_index { |message, i| buffer.put_pointer(i * FFI::Pointer.size, message.to_ptr) }
 
-      expect(Rdkafka::Bindings).to receive(:rd_kafka_consume_batch_queue).and_return(messages.size)
-      allow(consumer).to receive_messages(batch_buffer: buffer, consumer_queue: FFI::Pointer::NULL)
+      Rdkafka::Bindings.expects(:rd_kafka_consume_batch_queue).returns(messages.size)
+      consumer.stubs(batch_buffer: buffer, consumer_queue: FFI::Pointer::NULL)
       # Building the message raises something other than RdkafkaError (e.g. a decode/encoding bug).
-      allow(Rdkafka::Consumer::Message).to receive(:new).and_raise("boom")
+      Rdkafka::Consumer::Message.stubs(:new).raises("boom")
 
       destroyed = []
-      allow(Rdkafka::Bindings).to receive(:rd_kafka_message_destroy) { |ptr| destroyed << ptr.address }
+      Rdkafka::Bindings.stubs(:rd_kafka_message_destroy).with { |ptr| destroyed << ptr.address }
 
-      expect { consumer.poll_batch(100, max_items: messages.size) }.to raise_error(RuntimeError, "boom")
+      error = assert_raises(RuntimeError) { consumer.poll_batch(100, max_items: messages.size) }
+      assert_equal("boom", error.message)
 
       # Regression: the failing index must not be destroyed twice (double-free) nor leaked.
-      expect(destroyed.sort).to eq(messages.map { |message| message.to_ptr.address }.sort)
+      assert_equal(messages.map { |message| message.to_ptr.address }.sort, destroyed.sort)
     end
 
     it "destroys each native message exactly once in poll_batch_nb when building one raises" do
-      # Retain the Message structs, not just their pointers (see the poll_batch spec above).
+      # Retain the Message structs, not just their pointers (see the poll_batch test above).
       messages = Array.new(2) { Rdkafka::Bindings::Message.new }
       buffer = FFI::MemoryPointer.new(:pointer, messages.size)
       messages.each_with_index { |message, i| buffer.put_pointer(i * FFI::Pointer.size, message.to_ptr) }
 
-      expect(Rdkafka::Bindings).to receive(:rd_kafka_consume_batch_queue_nb).and_return(messages.size)
-      allow(consumer).to receive_messages(batch_buffer: buffer, consumer_queue: FFI::Pointer::NULL)
-      allow(Rdkafka::Consumer::Message).to receive(:new).and_raise("boom")
+      Rdkafka::Bindings.expects(:rd_kafka_consume_batch_queue_nb).returns(messages.size)
+      consumer.stubs(batch_buffer: buffer, consumer_queue: FFI::Pointer::NULL)
+      Rdkafka::Consumer::Message.stubs(:new).raises("boom")
 
       destroyed = []
-      allow(Rdkafka::Bindings).to receive(:rd_kafka_message_destroy) { |ptr| destroyed << ptr.address }
+      Rdkafka::Bindings.stubs(:rd_kafka_message_destroy).with { |ptr| destroyed << ptr.address }
 
-      expect { consumer.poll_batch_nb(0, max_items: messages.size) }.to raise_error(RuntimeError, "boom")
+      error = assert_raises(RuntimeError) { consumer.poll_batch_nb(0, max_items: messages.size) }
+      assert_equal("boom", error.message)
 
-      expect(destroyed.sort).to eq(messages.map { |message| message.to_ptr.address }.sort)
+      assert_equal(messages.map { |message| message.to_ptr.address }.sort, destroyed.sort)
     end
 
     it "returns error events inline rather than raising" do
@@ -2526,16 +2858,17 @@ RSpec.describe Rdkafka::Consumer do
       buffer = FFI::MemoryPointer.new(:pointer, 1)
       buffer.put_pointer(0, message_pointer)
 
-      expect(Rdkafka::Bindings).to receive(:rd_kafka_consume_batch_queue).and_return(1)
-      allow(consumer).to receive_messages(batch_buffer: buffer, consumer_queue: FFI::Pointer::NULL)
-      expect(Rdkafka::Bindings).to receive(:rd_kafka_message_destroy).with(same_address_as(message_pointer))
+      Rdkafka::Bindings.expects(:rd_kafka_consume_batch_queue).returns(1)
+      consumer.stubs(batch_buffer: buffer, consumer_queue: FFI::Pointer::NULL)
+      Rdkafka::Bindings.expects(:rd_kafka_message_destroy).with(same_address_as(message_pointer))
 
       consumer.subscribe(topic)
 
       results = consumer.poll_batch(100, max_items: 1)
-      expect(results.size).to eq(1)
-      expect(results.first).to be_a(Rdkafka::RdkafkaError)
-      expect(results.first.rdkafka_response).to eq(20)
+
+      assert_equal(1, results.size)
+      assert_kind_of(Rdkafka::RdkafkaError, results.first)
+      assert_equal(20, results.first.rdkafka_response)
     end
 
     it "returns multiple error events from a batch in order" do
@@ -2547,17 +2880,18 @@ RSpec.describe Rdkafka::Consumer do
       buffer.put_pointer(0, ptr1)
       buffer.put_pointer(FFI::Pointer.size, ptr2)
 
-      expect(Rdkafka::Bindings).to receive(:rd_kafka_consume_batch_queue).and_return(2)
-      allow(consumer).to receive_messages(batch_buffer: buffer, consumer_queue: FFI::Pointer::NULL)
-      expect(Rdkafka::Bindings).to receive(:rd_kafka_message_destroy).with(same_address_as(ptr1))
-      expect(Rdkafka::Bindings).to receive(:rd_kafka_message_destroy).with(same_address_as(ptr2))
+      Rdkafka::Bindings.expects(:rd_kafka_consume_batch_queue).returns(2)
+      consumer.stubs(batch_buffer: buffer, consumer_queue: FFI::Pointer::NULL)
+      Rdkafka::Bindings.expects(:rd_kafka_message_destroy).with(same_address_as(ptr1))
+      Rdkafka::Bindings.expects(:rd_kafka_message_destroy).with(same_address_as(ptr2))
 
       consumer.subscribe(topic)
 
       results = consumer.poll_batch(100, max_items: 2)
-      expect(results.size).to eq(2)
-      expect(results).to all(be_a(Rdkafka::RdkafkaError))
-      expect(results.map(&:rdkafka_response)).to eq([20, 10])
+
+      assert_equal(2, results.size)
+      results.each { |result| assert_kind_of(Rdkafka::RdkafkaError, result) }
+      assert_equal([20, 10], results.map(&:rdkafka_response))
     end
 
     it "returns messages and errors interleaved in arrival order" do
@@ -2569,47 +2903,51 @@ RSpec.describe Rdkafka::Consumer do
       buffer.put_pointer(0, ptr_err)
       buffer.put_pointer(FFI::Pointer.size, ptr_ok)
 
-      fake_message = double("message")
-      expect(Rdkafka::Bindings).to receive(:rd_kafka_consume_batch_queue).and_return(2)
-      allow(consumer).to receive_messages(batch_buffer: buffer, consumer_queue: FFI::Pointer::NULL)
-      allow(Rdkafka::Consumer::Message).to receive(:new).and_return(fake_message)
-      expect(Rdkafka::Bindings).to receive(:rd_kafka_message_destroy).with(same_address_as(ptr_err))
-      expect(Rdkafka::Bindings).to receive(:rd_kafka_message_destroy).with(same_address_as(ptr_ok))
+      fake_message = Object.new
+      Rdkafka::Bindings.expects(:rd_kafka_consume_batch_queue).returns(2)
+      consumer.stubs(batch_buffer: buffer, consumer_queue: FFI::Pointer::NULL)
+      Rdkafka::Consumer::Message.stubs(:new).returns(fake_message)
+      Rdkafka::Bindings.expects(:rd_kafka_message_destroy).with(same_address_as(ptr_err))
+      Rdkafka::Bindings.expects(:rd_kafka_message_destroy).with(same_address_as(ptr_ok))
 
       consumer.subscribe(topic)
 
       results = consumer.poll_batch(100, max_items: 2)
-      expect(results.size).to eq(2)
-      expect(results[0]).to be_a(Rdkafka::RdkafkaError)
-      expect(results[1]).to eq(fake_message)
+
+      assert_equal(2, results.size)
+      assert_kind_of(Rdkafka::RdkafkaError, results[0])
+      assert_same(fake_message, results[1])
     end
 
     context "when consumer is closed" do
       before { consumer.close }
 
       it "raises ClosedConsumerError" do
-        expect {
+        error = assert_raises(Rdkafka::ClosedConsumerError) do
           consumer.poll_batch(100, max_items: 10)
-        }.to raise_error(Rdkafka::ClosedConsumerError, /poll_batch/)
+        end
+        assert_match(/poll_batch/, error.message)
       end
     end
   end
 
   describe "#poll_batch_nb" do
     it "returns empty array if there is no subscription" do
-      expect(consumer.poll_batch_nb(0, max_items: 10)).to eq([])
+      assert_equal([], consumer.poll_batch_nb(0, max_items: 10))
     end
 
     it "returns empty array if there are no messages" do
       consumer.subscribe(topic)
       sleep 0.5
-      expect(consumer.poll_batch_nb(0, max_items: 10)).to eq([])
+
+      assert_equal([], consumer.poll_batch_nb(0, max_items: 10))
     end
 
     it "defaults to timeout 0" do
       consumer.subscribe(topic)
       sleep 0.5
-      expect(consumer.poll_batch_nb(max_items: 10)).to eq([])
+
+      assert_equal([], consumer.poll_batch_nb(max_items: 10))
     end
 
     it "returns messages if there are some" do
@@ -2631,13 +2969,15 @@ RSpec.describe Rdkafka::Consumer do
       while first.nil? && Time.now < deadline
         first = consumer.poll(1000)
       end
-      expect(first).not_to be_nil
+
+      refute_nil(first)
 
       sleep 1
 
       messages = consumer.poll_batch_nb(0, max_items: 10)
+
       messages.each do |message|
-        expect(message).to be_a(Rdkafka::Consumer::Message)
+        assert_kind_of(Rdkafka::Consumer::Message, message)
       end
     end
 
@@ -2647,16 +2987,17 @@ RSpec.describe Rdkafka::Consumer do
       buffer = FFI::MemoryPointer.new(:pointer, 1)
       buffer.put_pointer(0, message_pointer)
 
-      expect(Rdkafka::Bindings).to receive(:rd_kafka_consume_batch_queue_nb).and_return(1)
-      allow(consumer).to receive_messages(batch_buffer: buffer, consumer_queue: FFI::Pointer::NULL)
-      expect(Rdkafka::Bindings).to receive(:rd_kafka_message_destroy).with(same_address_as(message_pointer))
+      Rdkafka::Bindings.expects(:rd_kafka_consume_batch_queue_nb).returns(1)
+      consumer.stubs(batch_buffer: buffer, consumer_queue: FFI::Pointer::NULL)
+      Rdkafka::Bindings.expects(:rd_kafka_message_destroy).with(same_address_as(message_pointer))
 
       consumer.subscribe(topic)
 
       results = consumer.poll_batch_nb(0, max_items: 1)
-      expect(results.size).to eq(1)
-      expect(results.first).to be_a(Rdkafka::RdkafkaError)
-      expect(results.first.rdkafka_response).to eq(20)
+
+      assert_equal(1, results.size)
+      assert_kind_of(Rdkafka::RdkafkaError, results.first)
+      assert_equal(20, results.first.rdkafka_response)
     end
 
     it "returns multiple error events from a batch in order" do
@@ -2668,17 +3009,18 @@ RSpec.describe Rdkafka::Consumer do
       buffer.put_pointer(0, ptr1)
       buffer.put_pointer(FFI::Pointer.size, ptr2)
 
-      expect(Rdkafka::Bindings).to receive(:rd_kafka_consume_batch_queue_nb).and_return(2)
-      allow(consumer).to receive_messages(batch_buffer: buffer, consumer_queue: FFI::Pointer::NULL)
-      expect(Rdkafka::Bindings).to receive(:rd_kafka_message_destroy).with(same_address_as(ptr1))
-      expect(Rdkafka::Bindings).to receive(:rd_kafka_message_destroy).with(same_address_as(ptr2))
+      Rdkafka::Bindings.expects(:rd_kafka_consume_batch_queue_nb).returns(2)
+      consumer.stubs(batch_buffer: buffer, consumer_queue: FFI::Pointer::NULL)
+      Rdkafka::Bindings.expects(:rd_kafka_message_destroy).with(same_address_as(ptr1))
+      Rdkafka::Bindings.expects(:rd_kafka_message_destroy).with(same_address_as(ptr2))
 
       consumer.subscribe(topic)
 
       results = consumer.poll_batch_nb(0, max_items: 2)
-      expect(results.size).to eq(2)
-      expect(results).to all(be_a(Rdkafka::RdkafkaError))
-      expect(results.map(&:rdkafka_response)).to eq([20, 10])
+
+      assert_equal(2, results.size)
+      results.each { |result| assert_kind_of(Rdkafka::RdkafkaError, result) }
+      assert_equal([20, 10], results.map(&:rdkafka_response))
     end
 
     it "returns messages and errors interleaved in arrival order" do
@@ -2690,28 +3032,30 @@ RSpec.describe Rdkafka::Consumer do
       buffer.put_pointer(0, ptr_err)
       buffer.put_pointer(FFI::Pointer.size, ptr_ok)
 
-      fake_message = double("message")
-      expect(Rdkafka::Bindings).to receive(:rd_kafka_consume_batch_queue_nb).and_return(2)
-      allow(consumer).to receive_messages(batch_buffer: buffer, consumer_queue: FFI::Pointer::NULL)
-      allow(Rdkafka::Consumer::Message).to receive(:new).and_return(fake_message)
-      expect(Rdkafka::Bindings).to receive(:rd_kafka_message_destroy).with(same_address_as(ptr_err))
-      expect(Rdkafka::Bindings).to receive(:rd_kafka_message_destroy).with(same_address_as(ptr_ok))
+      fake_message = Object.new
+      Rdkafka::Bindings.expects(:rd_kafka_consume_batch_queue_nb).returns(2)
+      consumer.stubs(batch_buffer: buffer, consumer_queue: FFI::Pointer::NULL)
+      Rdkafka::Consumer::Message.stubs(:new).returns(fake_message)
+      Rdkafka::Bindings.expects(:rd_kafka_message_destroy).with(same_address_as(ptr_err))
+      Rdkafka::Bindings.expects(:rd_kafka_message_destroy).with(same_address_as(ptr_ok))
 
       consumer.subscribe(topic)
 
       results = consumer.poll_batch_nb(0, max_items: 2)
-      expect(results.size).to eq(2)
-      expect(results[0]).to be_a(Rdkafka::RdkafkaError)
-      expect(results[1]).to eq(fake_message)
+
+      assert_equal(2, results.size)
+      assert_kind_of(Rdkafka::RdkafkaError, results[0])
+      assert_same(fake_message, results[1])
     end
 
     context "when consumer is closed" do
       before { consumer.close }
 
       it "raises ClosedConsumerError" do
-        expect {
+        error = assert_raises(Rdkafka::ClosedConsumerError) do
           consumer.poll_batch_nb(0, max_items: 10)
-        }.to raise_error(Rdkafka::ClosedConsumerError, /poll_batch_nb/)
+        end
+        assert_match(/poll_batch_nb/, error.message)
       end
     end
   end
@@ -2721,7 +3065,7 @@ RSpec.describe Rdkafka::Consumer do
       consumer.subscribe(topic)
 
       signal_r, signal_w = IO.pipe
-      expect { consumer.enable_queue_io_events(signal_w.fileno) }.not_to raise_error
+      consumer.enable_queue_io_events(signal_w.fileno)
       signal_r.close
       signal_w.close
     end
@@ -2730,7 +3074,7 @@ RSpec.describe Rdkafka::Consumer do
       consumer.subscribe(topic)
 
       signal_r, signal_w = IO.pipe
-      expect { consumer.enable_background_queue_io_events(signal_w.fileno) }.not_to raise_error
+      consumer.enable_background_queue_io_events(signal_w.fileno)
       signal_r.close
       signal_w.close
     end
@@ -2740,7 +3084,7 @@ RSpec.describe Rdkafka::Consumer do
 
       signal_r, signal_w = IO.pipe
       custom_payload = "hello"
-      expect { consumer.enable_queue_io_events(signal_w.fileno, custom_payload) }.not_to raise_error
+      consumer.enable_queue_io_events(signal_w.fileno, custom_payload)
       signal_r.close
       signal_w.close
     end
@@ -2768,7 +3112,7 @@ RSpec.describe Rdkafka::Consumer do
       end
 
       # We may or may not get messages depending on rebalancing, but should not error
-      expect(messages).to be_a(Array)
+      assert_kind_of(Array, messages)
       signal_r.close
       signal_w.close
     end
@@ -2778,14 +3122,14 @@ RSpec.describe Rdkafka::Consumer do
 
       it "raises ClosedInnerError when enabling queue_io_events" do
         signal_r, signal_w = IO.pipe
-        expect { consumer.enable_queue_io_events(signal_w.fileno) }.to raise_error(Rdkafka::ClosedInnerError)
+        assert_raises(Rdkafka::ClosedInnerError) { consumer.enable_queue_io_events(signal_w.fileno) }
         signal_r.close
         signal_w.close
       end
 
       it "raises ClosedInnerError when enabling background_queue_io_events" do
         signal_r, signal_w = IO.pipe
-        expect { consumer.enable_background_queue_io_events(signal_w.fileno) }.to raise_error(Rdkafka::ClosedInnerError)
+        assert_raises(Rdkafka::ClosedInnerError) { consumer.enable_background_queue_io_events(signal_w.fileno) }
         signal_r.close
         signal_w.close
       end

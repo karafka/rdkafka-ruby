@@ -9,6 +9,7 @@
 - [Fix] Fail a `Consumer#list_offsets` whose request is in flight at `Consumer#close` with `destroy`, instead of leaving `wait` on its handle blocked until its timeout. Ported from rdkafka-ruby (#1144).
 - [Enhancement] Count operations of the thread that owns a native handle without the access mutex and without deferring interrupts, so consuming from a single thread no longer pays for `Thread.handle_interrupt` on every message. This takes the consume path below its pre-`0.32.0` cost. Handles with a background polling thread (producers and admin) and Rubies without a GVL are unchanged.
 - [Fix] Close a native handle that a GC finalizer has to release. A finalizer can run in a trap context, where no mutex can be taken, so `Consumer#close` from the finalizer raised `ThreadError` and left the handle running; a librdkafka instance still running when Ruby exits takes the process down with it. The handle is now destroyed without waiting when nothing is using it.
+- [Fix] Keep `ShareConsumer#close` from hanging forever after a thread using the share consumer was killed or interrupted, or a signal `trap` handler raised during a call.
 
 ## 0.32.3 (2026-11-30)
 - **[Feature]** Add `#on_offsets_commit_succeeded(list)` to the offset commit listener, called only for a successful commit, and `#offsets_commit_succeeded_listened?` to skip it per commit. For `commit(nil)` the list has every assigned partition (nil offset where nothing was committed).

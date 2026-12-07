@@ -1014,6 +1014,97 @@ describe Rdkafka::Producer do
       end
     end
 
+    context "when the metadata request fails and no count is cached" do
+      let(:original_error) do
+        Rdkafka::RdkafkaError.new(
+          Rdkafka::Bindings::RD_KAFKA_RESP_ERR__TIMED_OUT,
+          broker_message: "brokers down"
+        )
+      end
+      let(:error) do
+        producer.partition_count(TestTopics.example_topic)
+      rescue Rdkafka::RdkafkaError => e
+        e
+      end
+
+      before do
+        ::Rdkafka::Producer.partition_count_cache = Rdkafka::Producer::PartitionCountCache.new
+        ::Rdkafka::Metadata.stubs(:new).raises(original_error)
+      end
+
+      it "raises a PartitionCountError that is still an RdkafkaError" do
+        assert_kind_of(Rdkafka::Producer::PartitionCountError, error)
+        assert_kind_of(Rdkafka::RdkafkaError, error)
+      end
+
+      it "keeps the original error as the cause" do
+        assert_same(original_error, error.cause)
+      end
+
+      it "keeps the code and broker message of the original error" do
+        assert_equal(:timed_out, error.code)
+        assert_equal(Rdkafka::Bindings::RD_KAFKA_RESP_ERR__TIMED_OUT, error.rdkafka_response)
+        assert_equal("brokers down", error.broker_message)
+      end
+
+      context "when the original error has an instance name" do
+        let(:original_error) do
+          Rdkafka::RdkafkaError.new(
+            Rdkafka::Bindings::RD_KAFKA_RESP_ERR__TIMED_OUT,
+            instance_name: "producer-1"
+          )
+        end
+
+        it "keeps it" do
+          assert_equal("producer-1", error.instance_name)
+        end
+      end
+
+      it "names the topic" do
+        assert_equal(TestTopics.example_topic, error.topic_name)
+        assert(
+          error.to_s.start_with?(
+            "Could not fetch the partition count of topic '#{TestTopics.example_topic}', " \
+            "so messages with a partition_key for it cannot be partitioned - "
+          ),
+          "unexpected message: #{error}"
+        )
+      end
+
+      it "raises it from produce with a partition_key" do
+        raised = assert_raises(Rdkafka::Producer::PartitionCountError) do
+          producer.produce(topic: TestTopics.example_topic, payload: "payload", partition_key: "key")
+        end
+
+        assert_same(original_error, raised.cause)
+      end
+    end
+
+    context "when the cached count expired and the refresh fails on a non-transient error" do
+      let(:cache) { Rdkafka::Producer::PartitionCountCache.new(ttl_ms: 1) }
+      let(:original_error) { Rdkafka::RdkafkaError.new(Rdkafka::Bindings::RD_KAFKA_RESP_ERR__STATE) }
+
+      before do
+        @original_cache = ::Rdkafka::Producer.partition_count_cache
+        cache.stubs(:monotonic_now_ms).returns(0)
+        ::Rdkafka::Producer.partition_count_cache = cache
+        cache.set(TestTopics.example_topic, 3)
+        cache.stubs(:monotonic_now_ms).returns(100)
+        ::Rdkafka::Metadata.stubs(:new).raises(original_error)
+      end
+
+      after { ::Rdkafka::Producer.partition_count_cache = @original_cache }
+
+      it "raises a PartitionCountError with the original error as the cause" do
+        raised = assert_raises(Rdkafka::Producer::PartitionCountError) do
+          producer.partition_count(TestTopics.example_topic)
+        end
+
+        assert_equal(:state, raised.code)
+        assert_same(original_error, raised.cause)
+      end
+    end
+
     context "when the topic does not exist" do
       let(:missing_topic) { "missing-topic-for-negative-cache" }
 

@@ -284,6 +284,34 @@ describe Rdkafka::ShareConsumer do
       assert_same(true, share_consumer.closed?)
     end
 
+    context "when many threads use it at the same time" do
+      let(:threads_count) { 16 }
+
+      it "closes once the threads are done" do
+        # Builds the consumer before the threads start: `let` is not thread-safe
+        consumer = share_consumer
+        barrier = Queue.new
+        stop = false
+
+        threads = Array.new(threads_count) do
+          Thread.new do
+            barrier.pop
+            consumer.events_poll_nb(0) until stop
+          end
+        end
+
+        threads_count.times { barrier << true }
+        sleep(2)
+        stop = true
+        threads.each(&:join)
+
+        closer = Thread.new { consumer.close }
+
+        refute_nil(closer.join(5))
+        assert_same(true, consumer.closed?)
+      end
+    end
+
     it "raises ClosedConsumerError for public methods after close" do
       share_consumer.close
 

@@ -23,6 +23,10 @@
 #   - Provide a minimal and repeatable reproducer when diagnosing OpenSSL-level SSL instability.
 #
 # In case of a failure, segfault will happen
+#
+# It stresses for up to 10 minutes outside of pull requests, so it runs past the default limit of
+# bin/integrations:
+# Timeout: 900
 
 require "rdkafka"
 require "socket"
@@ -91,7 +95,10 @@ begin
   end
 
   start_time = Time.now
-  duration = 60 * 10 # 10 minutes - it should crash faster than that if SSL vulnerable
+  # The crash this hunts comes from the system OpenSSL build, not from code in a pull request,
+  # so a pull request only needs a short smoke pass. A vulnerable OpenSSL should crash within
+  # the 10 minutes that the scheduled and release runs use.
+  duration = (ENV["GITHUB_EVENT_NAME"] == "pull_request") ? 60 : 60 * 10
 
   while Time.now - start_time < duration
     css = Array.new(BATCHES) { Rdkafka::Config.new(CONFIG) }

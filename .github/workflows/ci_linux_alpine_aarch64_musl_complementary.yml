@@ -181,6 +181,7 @@ jobs:
       - name: Run integration specs (compiled flow)
         run: |
           docker run --rm --platform linux/arm64 \
+            -e GITHUB_EVENT_NAME \
             --network host \
             -v "${{ github.workspace }}:/workspace" \
             -w /workspace \
@@ -200,10 +201,7 @@ jobs:
               openssl version && \
               apk list --installed | grep -E "(openssl|cyrus-sasl|zstd|zlib)" && \
               echo "=== Running Integration Specs (Compiled) ===" && \
-              for file in $(ls spec/integrations/*_spec.rb); do \
-                echo "Running $file with Ruby ${{ matrix.ruby }} on Alpine ${{ matrix.alpine_version }} ARM64"; \
-                bundle exec ruby "$file" || exit 1; \
-              done'
+              bin/integrations'
 
   specs_precompiled:
     timeout-minutes: 45
@@ -283,6 +281,7 @@ jobs:
           RDKAFKA_PRECOMPILED: "true"
         run: |
           docker run --rm --platform linux/arm64 \
+            -e GITHUB_EVENT_NAME \
             --network host \
             -v "${{ github.workspace }}:/workspace" \
             -w /workspace \
@@ -300,10 +299,7 @@ jobs:
               bundle install && \
               apk list --installed | grep -E "(openssl|cyrus-sasl|zstd|zlib)" && \
               echo "=== Running Integration Specs (Precompiled) ===" && \
-              for file in $(ls spec/integrations/*_spec.rb); do \
-                echo "Running $file with Ruby ${{ matrix.ruby }} (precompiled ARM64)"; \
-                bundle exec ruby "$file" || exit 1; \
-              done'
+              bin/integrations'
 
   ci-success:
     name: CI Linux Complementary Alpine aarch64 musl Success

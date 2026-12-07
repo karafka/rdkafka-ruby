@@ -263,6 +263,7 @@ jobs:
       - name: Run integration specs (compiled flow)
         run: |
           docker run --rm \
+            -e GITHUB_EVENT_NAME \
             --network host \
             -v "${{ github.workspace }}:/workspace" \
             -w /workspace \
@@ -278,10 +279,7 @@ jobs:
               openssl version && \
               dpkg -l | grep -E "(libssl|libsasl|libzstd|zlib)" && \
               echo "=== Running Integration Specs (Compiled) ===" && \
-              for file in $(ls spec/integrations/*_spec.rb); do \
-                echo "Running $file with Ruby ${{ matrix.ruby }} on ${{ matrix.debian }}"; \
-                bundle exec ruby "$file" || exit 1; \
-              done'
+              bin/integrations'
 
   specs_precompiled:
     timeout-minutes: 50
@@ -364,6 +362,7 @@ jobs:
           RDKAFKA_PRECOMPILED: "true"
         run: |
           docker run --rm \
+            -e GITHUB_EVENT_NAME \
             --network host \
             -v "${{ github.workspace }}:/workspace" \
             -w /workspace \
@@ -381,10 +380,7 @@ jobs:
               openssl version && \
               dpkg -l | grep -E "(libssl|libsasl|libzstd|zlib)" && \
               echo "=== Running Integration Specs (Precompiled) ===" && \
-              for file in $(ls spec/integrations/*_spec.rb); do \
-                echo "Running $file with Ruby ${{ matrix.ruby }} on ${{ matrix.debian }} (precompiled)"; \
-                bundle exec ruby "$file" || exit 1; \
-              done'
+              bin/integrations'
 
   ci-success:
     name: CI Linux Complementary Debian Multi-Version x86_64 GNU Success

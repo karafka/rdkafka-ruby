@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+
+# Runs the integration specs one at a time, each under a time limit, and reports every failed spec
+# at the end instead of stopping at the first one.
+#
+# Each spec gets DEFAULT_TIMEOUT seconds, after which it gets SIGTERM, and SIGKILL KILL_AFTER
+# seconds later. A spec that needs longer declares its limit in seconds on a line of its own:
+#
+#   # Timeout: 900
+#
+# This script is kept identical in rdkafka-ruby and karafka-rdkafka. Change both copies together.
+#
+# Usage: bin/integrations [spec/integrations/<name>_spec.rb ...]
+
+set -uo pipefail
+
+DEFAULT_TIMEOUT=300
+KILL_AFTER=30
+
+cd "$(dirname "$0")/.." || exit 1
+
+if [ "$#" -gt 0 ]; then
+  specs=("$@")
+else
+  specs=(spec/integrations/*_spec.rb)
+fi
+
+echo "Running ${#specs[@]} integration spec file(s) with $(ruby -v)"
+
+failed=()
+
+for file in "${specs[@]}"; do
+  limit="$(sed -n 's/^# Timeout: \([0-9][0-9]*\)$/\1/p' "$file" | head -n 1)"
+  limit="${limit:-$DEFAULT_TIMEOUT}"
+
+  echo "Running $file (time limit ${limit}s)"
+
+  timeout -k "$KILL_AFTER" "$limit" bundle exec ruby "$file"
+  code=$?
+
+  if [ "$code" -ne 0 ]; then
+    # Timed out: 124 (GNU) or 143 (busybox) after SIGTERM, 137 after SIGKILL KILL_AFTER seconds later
+    if [ "$code" -eq 124 ] || [ "$code" -eq 143 ] || [ "$code" -eq 137 ]; then
+      reason="timed out after ${limit}s (exit code $code)"
+    else
+      reason="failed with exit code $code"
+    fi
+
+    echo "::error file=$file::$file $reason"
+    failed+=("$file $reason")
+  fi
+done
+
+if [ "${#failed[@]}" -gt 0 ]; then
+  echo "${#failed[@]} integration spec file(s) failed:"
+  printf '  %s\n' "${failed[@]}"
+  exit 1
+fi
+
+echo "All integration spec files passed"

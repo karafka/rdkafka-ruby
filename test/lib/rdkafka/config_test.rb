@@ -204,6 +204,70 @@ describe Rdkafka::Config do
     end
   end
 
+  context "offset commit listener" do
+    let(:opaque) { Rdkafka::Opaque.new }
+    # Mocha has no call-through, so the listener counts its own `respond_to?` calls and then
+    # answers them for real
+    let(:listener) do
+      Class.new do
+        attr_reader :respond_to_calls
+
+        def initialize
+          @respond_to_calls = 0
+        end
+
+        def respond_to?(*args)
+          @respond_to_calls += 1
+          super
+        end
+
+        def on_offsets_commit_succeeded(list)
+        end
+
+        def offsets_commit_succeeded_listened?
+          true
+        end
+      end.new
+    end
+
+    before do
+      opaque.consumer_offset_commit_listener = listener
+    end
+
+    it "checks the listener methods only when the listener is set" do
+      2.times do
+        opaque.offsets_committed_listened?
+        opaque.offsets_commit_failed_listened?
+        opaque.offsets_commit_succeeded_listened?
+        opaque.call_on_offsets_commit_succeeded(Rdkafka::Consumer::TopicPartitionList.new)
+      end
+
+      assert_equal(4, listener.respond_to_calls)
+    end
+
+    it "reports which commits the listener wants" do
+      assert_same(false, opaque.offsets_committed_listened?)
+      assert_same(false, opaque.offsets_commit_failed_listened?)
+      assert_same(true, opaque.offsets_commit_succeeded_listened?)
+    end
+
+    it "wants no commits without a listener" do
+      opaque.consumer_offset_commit_listener = nil
+
+      assert_same(false, opaque.offsets_committed_listened?)
+      assert_same(false, opaque.offsets_commit_failed_listened?)
+      assert_same(false, opaque.offsets_commit_succeeded_listened?)
+    end
+
+    it "wants no commits before a listener is set" do
+      fresh = Rdkafka::Opaque.new
+
+      assert_same(false, fresh.offsets_committed_listened?)
+      assert_same(false, fresh.offsets_commit_failed_listened?)
+      assert_same(false, fresh.offsets_commit_succeeded_listened?)
+    end
+  end
+
   context "configuration" do
     # Mocha cannot call through to the original constructor, so a stand-in producer is returned
     # and the native kafka it got is closed afterwards. The stand-in is a plain object, not a mocha

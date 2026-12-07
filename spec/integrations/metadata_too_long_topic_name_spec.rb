@@ -34,9 +34,15 @@ begin
   exit(1) unless topic_exception? { admin.metadata(TOO_LONG) }
   exit(1) unless topic_exception? { admin.metadata(AT_LIMIT) }
   exit(1) unless topic_exception? { producer.metadata(TOO_LONG) }
-  exit(1) unless topic_exception? { producer.partition_count(TOO_LONG) }
   exit(1) unless topic_exception? { consumer.metadata(TOO_LONG) }
   exit(1) unless topic_exception? { consumer.seek_by(TOO_LONG, 0, 0) }
+
+  begin
+    producer.partition_count(TOO_LONG)
+    exit(1)
+  rescue Rdkafka::Producer::PartitionCountError => e
+    exit(1) unless e.code == :topic_exception
+  end
 ensure
   consumer.close
   producer.close

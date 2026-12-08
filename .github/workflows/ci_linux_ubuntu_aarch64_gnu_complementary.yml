@@ -7,7 +7,7 @@
 #
 # WHY COMPLEMENTARY TESTING FOR AARCH64:
 # - ARM64 precompiled binary testing is stable (rarely breaks from code changes)
-# - Edge Ruby versions (4.0, JRuby) are tested here too and are blocking: any failure fails this workflow
+# - Edge Ruby versions (4.1.0-preview1, JRuby) are tested here too and are blocking: any failure fails this workflow
 # - Integration specs test OS library compatibility, which changes with system updates
 # - ARM64 architecture has specific compilation and linking considerations
 # - These tests catch regressions from external changes (system libs, Ruby updates)
@@ -22,7 +22,7 @@
 # - Validates that removing build tools doesn't break precompiled usage
 #
 # EXTENDED COMPATIBILITY TESTING:
-# - Edge case Ruby versions: 4.0, JRuby-10.0 on ARM64
+# - Edge case Ruby versions: 4.1.0-preview1, JRuby-10.0 on ARM64
 # - Integration specs testing system library compatibility
 # - Both compilation and precompiled flows for comprehensive coverage
 # - Cross-platform compatibility validation for aarch64 architecture
@@ -221,7 +221,11 @@ jobs:
           set -e
           cd ext && bundle exec rake
           cd ..
+      # The main CI already runs test/lib on every PR. What these SSL runs add is coverage of the
+      # OS OpenSSL and SASL libraries, which change with system updates, not with PR code, so the
+      # scheduled runs catch that and PRs do not wait for it.
       - name: Run all specs in SSL (compiled flow)
+        if: github.event_name != 'pull_request'
         timeout-minutes: 25
         env:
           RDKAFKA_EXT_PATH: ${{ github.workspace }}/ext
@@ -325,6 +329,7 @@ jobs:
           echo "Remaining build tools:"
           which gcc g++ make 2>/dev/null || echo "No build tools found in PATH (good!)"
       - name: Run specs with precompiled library and SSL
+        if: github.event_name != 'pull_request'
         env:
           RDKAFKA_EXT_PATH: ${{ github.workspace }}/ext
           KAFKA_SSL_ENABLED: "true"

@@ -12,8 +12,7 @@
 # - admin: `alter_consumer_group_offsets`
 # - consumer: `list_offsets`
 #
-# No broker is required: it uses librdkafka's mock cluster. Skipped on JRuby, where a client is
-# not garbage collected.
+# No broker is required: it uses librdkafka's mock cluster.
 #
 # Exit codes:
 # - 0: in every scenario the blocked `wait` raised `destroy` once the client was garbage collected
@@ -23,8 +22,14 @@
 require_relative "support/mock_cluster"
 require_relative "support/blocked_waiter"
 
-# JRuby 10.0 does not collect a dropped client, so its GC finalizer never runs there
-exit if defined?(JRUBY_VERSION)
+# `GC.start` does not collect a dropped client on JRuby, a JVM collection does
+if defined?(JRUBY_VERSION)
+  require "java"
+
+  COLLECT_GARBAGE = -> { java.lang.System.gc }
+else
+  COLLECT_GARBAGE = -> { GC.start }
+end
 
 TOPIC = "it-client-gc-pending-#{rand(1_000_000)}"
 GROUP_ID = "it-client-gc-pending"
@@ -71,7 +76,7 @@ SCENARIOS.each_value do |api, start|
     deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + DEADLINE
 
     while waiter.alive? && Process.clock_gettime(Process::CLOCK_MONOTONIC) < deadline
-      GC.start
+      COLLECT_GARBAGE.call
       waiter.join(0.1)
     end
 

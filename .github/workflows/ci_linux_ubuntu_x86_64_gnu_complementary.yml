@@ -228,22 +228,7 @@ jobs:
         run: bin/verify_kafka_warnings
 
       - name: Run integration specs (compiled flow)
-        run: |
-          failed=()
-          for file in spec/integrations/*_spec.rb; do
-            echo "Running $file with Ruby ${{ matrix.ruby }}"
-            bundle exec ruby "$file" || {
-              code=$?
-              echo "::error file=$file::$file failed with exit code $code"
-              failed+=("$file (exit code $code)")
-            }
-          done
-          if [ ${#failed[@]} -gt 0 ]; then
-            echo "${#failed[@]} integration spec file(s) failed:"
-            printf '  %s\n' "${failed[@]}"
-            exit 1
-          fi
-          echo "All integration spec files passed"
+        run: bin/integrations
 
   specs_precompiled:
     timeout-minutes: 30
@@ -346,22 +331,7 @@ jobs:
         env:
           RDKAFKA_EXT_PATH: ${{ github.workspace }}/ext
           RDKAFKA_PRECOMPILED: "true"
-        run: |
-          failed=()
-          for file in spec/integrations/*_spec.rb; do
-            echo "Running $file with Ruby ${{ matrix.ruby }} (precompiled)"
-            bundle exec ruby "$file" || {
-              code=$?
-              echo "::error file=$file::$file failed with exit code $code"
-              failed+=("$file (exit code $code)")
-            }
-          done
-          if [ ${#failed[@]} -gt 0 ]; then
-            echo "${#failed[@]} integration spec file(s) failed:"
-            printf '  %s\n' "${failed[@]}"
-            exit 1
-          fi
-          echo "All integration spec files passed"
+        run: bin/integrations
 
   ci-success:
     name: CI Linux Complementary Ubuntu x86_64 GNU Success

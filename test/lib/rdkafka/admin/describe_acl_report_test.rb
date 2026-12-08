@@ -8,17 +8,14 @@ describe Rdkafka::Admin::DescribeAclReport do
   let(:host) { "*" }
   let(:operation) { Rdkafka::Bindings::RD_KAFKA_ACL_OPERATION_READ }
   let(:permission_type) { Rdkafka::Bindings::RD_KAFKA_ACL_PERMISSION_TYPE_ALLOW }
-  let(:describe_acl_ptr) { FFI::Pointer::NULL }
 
   after do
-    if describe_acl_ptr != FFI::Pointer::NULL
-      Rdkafka::Bindings.rd_kafka_AclBinding_destroy(describe_acl_ptr)
-    end
+    Rdkafka::Bindings.rd_kafka_AclBinding_destroy(describe_acl_ptr)
   end
 
-  let(:report) do
+  let(:describe_acl_ptr) do
     error_buffer = FFI::MemoryPointer.from_string(" " * 256)
-    describe_acl_ptr = Rdkafka::Bindings.rd_kafka_AclBinding_new(
+    ptr = Rdkafka::Bindings.rd_kafka_AclBinding_new(
       resource_type,
       FFI::MemoryPointer.from_string(resource_name),
       resource_pattern_type,
@@ -29,9 +26,13 @@ describe Rdkafka::Admin::DescribeAclReport do
       error_buffer,
       256
     )
-    if describe_acl_ptr.null?
+    if ptr.null?
       raise Rdkafka::Config::ConfigError.new(error_buffer.read_string)
     end
+    ptr
+  end
+
+  let(:report) do
     pointer_array = [describe_acl_ptr]
     describe_acls_array_ptr = FFI::MemoryPointer.new(:pointer)
     describe_acls_array_ptr.write_array_of_pointer(pointer_array)

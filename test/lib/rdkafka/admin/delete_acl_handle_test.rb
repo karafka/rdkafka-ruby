@@ -8,18 +8,15 @@ describe Rdkafka::Admin::DeleteAclHandle do
   let(:host) { "*" }
   let(:operation) { Rdkafka::Bindings::RD_KAFKA_ACL_OPERATION_READ }
   let(:permission_type) { Rdkafka::Bindings::RD_KAFKA_ACL_PERMISSION_TYPE_ALLOW }
-  let(:delete_acl_ptr) { FFI::Pointer::NULL }
   let(:response) { Rdkafka::Bindings::RD_KAFKA_RESP_ERR_NO_ERROR }
 
   after do
-    if delete_acl_ptr != FFI::Pointer::NULL
-      Rdkafka::Bindings.rd_kafka_AclBinding_destroy(delete_acl_ptr)
-    end
+    Rdkafka::Bindings.rd_kafka_AclBinding_destroy(delete_acl_ptr)
   end
 
-  let(:handle) do
+  let(:delete_acl_ptr) do
     error_buffer = FFI::MemoryPointer.from_string(" " * 256)
-    delete_acl_ptr = Rdkafka::Bindings.rd_kafka_AclBinding_new(
+    ptr = Rdkafka::Bindings.rd_kafka_AclBinding_new(
       resource_type,
       FFI::MemoryPointer.from_string(resource_name),
       resource_pattern_type,
@@ -30,9 +27,13 @@ describe Rdkafka::Admin::DeleteAclHandle do
       error_buffer,
       256
     )
-    if delete_acl_ptr.null?
+    if ptr.null?
       raise Rdkafka::Config::ConfigError.new(error_buffer.read_string)
     end
+    ptr
+  end
+
+  let(:handle) do
     pointer_array = [delete_acl_ptr]
     delete_acls_array_ptr = FFI::MemoryPointer.new(:pointer)
     delete_acls_array_ptr.write_array_of_pointer(pointer_array)

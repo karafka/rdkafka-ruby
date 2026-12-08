@@ -46,8 +46,15 @@ describe Rdkafka::Config do
           reader.close
           producer = rdkafka_producer_config(debug: "all").producer
           producer.close
+          # Let the log thread write out what librdkafka logged instead of guessing a sleep:
+          # a loaded runner can need well over a second for it
+          deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 30
+          until described_class.log_queue.empty? || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+            sleep(0.05)
+          end
+          # The log thread may still be writing the last message it took off the queue
+          sleep(0.2)
           writer.close
-          sleep(1)
         end
 
         writer.close

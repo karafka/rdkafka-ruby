@@ -20,25 +20,27 @@ require_relative "support/blocked_waiter"
 DEADLINE = 30
 TOPIC = "it-client-gc-pending-#{rand(1_000_000)}"
 
-# Starts an operation on a client that nothing references once this method returns
-def start_unreferenced(kind)
+# Starts an operation on a client referenced only by the holder, so clearing the holder leaves
+# the client unreferenced
+def start_operation(kind, holder)
   case kind
   when :admin
-    Rdkafka::Config.new("bootstrap.servers": "127.0.0.1:9095")
-      .admin
-      .create_topic(TOPIC, 1, 1)
+    holder << Rdkafka::Config.new("bootstrap.servers": "127.0.0.1:9095").admin
+    holder.last.create_topic(TOPIC, 1, 1)
   when :consumer
-    Rdkafka::Config.new("bootstrap.servers": "127.0.0.1:9095", "group.id": "it-client-gc-pending")
-      .consumer
-      .list_offsets({ TOPIC => [{ partition: 0, offset: :latest }] })
+    holder << Rdkafka::Config.new("bootstrap.servers": "127.0.0.1:9095", "group.id": "it-client-gc-pending").consumer
+    holder.last.list_offsets({ TOPIC => [{ partition: 0, offset: :latest }] })
   end
 end
 
 %i[admin consumer].each do |kind|
-  handle = start_unreferenced(kind)
+  holder = []
+  handle = start_operation(kind, holder)
 
   waiter = BlockedWaiter.start(handle)
   exit(1) unless waiter
+
+  holder.clear
 
   deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + DEADLINE
 

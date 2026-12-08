@@ -11,6 +11,27 @@ module Rdkafka
 
       private_constant :HANDLES_PRUNE_MIN
 
+      class << self
+        # Fails with `destroy` the handles that are still unresolved once the native client is
+        # destroyed. librdkafka drops the result of a request that is in flight at destroy, so
+        # without this `#wait` on such a handle never returns. Takes the tracking state instead of
+        # the client, so the GC finalizers of the includers can call it.
+        #
+        # @private
+        # @param handles [Array<AbstractHandle>] tracked handles of the client
+        # @param handles_mutex [Mutex] lock guarding `handles`
+        def fail_unresolved(handles, handles_mutex)
+          handles = handles_mutex.synchronize { handles.slice!(0..) }
+
+          handles.each do |handle|
+            next unless handle.class.remove(handle.to_ptr.address)
+
+            handle[:response] = Rdkafka::Bindings::RD_KAFKA_RESP_ERR__DESTROY
+            handle.unlock
+          end
+        end
+      end
+
       private
 
       # Sets up the tracking state
@@ -41,17 +62,9 @@ module Rdkafka
       end
 
       # Fails with `destroy` the handles that are still unresolved once the native client is
-      # destroyed. librdkafka drops the result of a request that is in flight at destroy, so
-      # without this `#wait` on such a handle never returns.
+      # destroyed
       def fail_unresolved_handles
-        handles = @handles_mutex.synchronize { @handles.slice!(0..) }
-
-        handles.each do |handle|
-          next unless handle.class.remove(handle.to_ptr.address)
-
-          handle[:response] = Rdkafka::Bindings::RD_KAFKA_RESP_ERR__DESTROY
-          handle.unlock
-        end
+        HandleTracking.fail_unresolved(@handles, @handles_mutex)
       end
     end
   end

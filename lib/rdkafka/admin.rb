@@ -59,7 +59,26 @@ module Rdkafka
       setup_handle_tracking
 
       # Makes sure, that native kafka gets closed before it gets GCed by Ruby
-      ObjectSpace.define_finalizer(self, native_kafka.finalizer)
+      ObjectSpace.define_finalizer(self, self.class.finalizer(native_kafka, @handles, @handles_mutex))
+    end
+
+    class << self
+      # Builds the GC finalizer for an admin. It mirrors {#close}: destroy the native client, then
+      # fail the operations still unresolved, so a thread waiting on one of their handles returns.
+      #
+      # @private
+      # @param native_kafka [NativeKafka] the wrapped native client
+      # @param handles [Array<AbstractHandle>] tracked handles of the admin
+      # @param handles_mutex [Mutex] lock guarding `handles`
+      # @return [Proc] finalizer proc that must not reference the admin instance
+      def finalizer(native_kafka, handles, handles_mutex)
+        proc do
+          next if native_kafka.closed?
+
+          native_kafka.close
+          Helpers::HandleTracking.fail_unresolved(handles, handles_mutex)
+        end
+      end
     end
 
     # Starts the native Kafka polling thread and kicks off the init polling

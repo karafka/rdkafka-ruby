@@ -22,6 +22,7 @@
 # - 1: `close` did not return
 
 require "rdkafka"
+require_relative "support/assert"
 
 RUN_FOR = 2
 SENDER_BOOT_TIMEOUT = 60
@@ -77,9 +78,16 @@ Process.kill("KILL", sender)
 Process.wait(sender)
 trap("USR1", "IGNORE")
 
-exit(1) if raised.zero?
+assert(
+  raised.positive?,
+  "a trap handler raise interrupted Producer#queue_size in #{RUN_FOR}s (signal received: #{signaled})"
+)
 
 closer = Thread.new { producer.close }
 
 # A normal exit runs the producer finalizer, which waits for the stuck close
-exit!(1) if closer.join(CLOSE_TIMEOUT).nil?
+assert(
+  closer.join(CLOSE_TIMEOUT),
+  "Producer#close returned within #{CLOSE_TIMEOUT}s (interrupted calls: #{raised})",
+  hard: true
+)

@@ -21,6 +21,7 @@
 
 require "rdkafka"
 require "securerandom"
+require_relative "support/assert"
 
 WAIT_MS = 15_000
 
@@ -41,6 +42,13 @@ def wait_for_partition_count(admin, topic_name, expected)
   end
 end
 
+# @return [Integer, String] current partition count, or the error when it cannot be read
+def partition_count(admin, topic_name)
+  admin.metadata(topic_name).topics.first[:partition_count]
+rescue Rdkafka::RdkafkaError => e
+  e.code.inspect
+end
+
 def topic_exists?(admin, topic_name)
   admin.metadata(topic_name)
   true
@@ -56,12 +64,12 @@ topic_name = "it-admin-options-#{SecureRandom.hex(6)}"
 
 begin
   report = admin.create_topic(validated_topic, 1, 1, validate_only: true).wait(max_wait_timeout_ms: WAIT_MS)
-  exit(1) unless report.result_name == validated_topic
+  assert_equal(validated_topic, report.result_name, "validate_only create_topic result name")
   sleep(1)
-  exit(1) if topic_exists?(admin, validated_topic)
+  assert(!topic_exists?(admin, validated_topic), "validate_only create_topic created #{validated_topic}")
 
   admin.create_topic(topic_name, 1, 1, "cleanup.policy" => "compact").wait(max_wait_timeout_ms: WAIT_MS)
-  exit(1) unless wait_for_partition_count(admin, topic_name, 1)
+  assert(wait_for_partition_count(admin, topic_name, 1), "#{topic_name} did not reach 1 partition within 10s")
 
   cleanup_policy = admin
     .describe_configs([{ resource_type: 2, resource_name: topic_name }])
@@ -70,22 +78,26 @@ begin
     .first
     .configs
     .find { |config| config.name == "cleanup.policy" }
-  exit(1) unless cleanup_policy&.value == "compact"
+  assert_equal("compact", cleanup_policy&.value, "cleanup.policy given as a hash without braces")
 
   admin.create_partitions(topic_name, 3, validate_only: true).wait(max_wait_timeout_ms: WAIT_MS)
   sleep(1)
-  exit(1) unless wait_for_partition_count(admin, topic_name, 1)
+  unless wait_for_partition_count(admin, topic_name, 1)
+    fail_spec("validate_only create_partitions changed the partition count to #{partition_count(admin, topic_name)}")
+  end
 
   admin
     .create_partitions(topic_name, 3, operation_timeout_ms: 30_000, request_timeout_ms: 30_000)
     .wait(max_wait_timeout_ms: WAIT_MS)
-  exit(1) unless wait_for_partition_count(admin, topic_name, 3)
+  unless wait_for_partition_count(admin, topic_name, 3)
+    fail_spec("create_partitions with timeouts left #{partition_count(admin, topic_name)} partitions after 10s, not 3")
+  end
 
   begin
     admin.create_partitions(topic_name, 4, request_timeout_ms: -1)
-    exit(1)
+    assert(false, "create_partitions with request_timeout_ms: -1 did not raise")
   rescue Rdkafka::RdkafkaError => e
-    exit(1) unless e.code == :invalid_arg
+    assert_equal(:invalid_arg, e.code, "error code for request_timeout_ms: -1 (#{e.message})")
   end
 
   unreachable_admin = Rdkafka::Config.new("bootstrap.servers": "127.0.0.1:65010").admin
@@ -94,10 +106,12 @@ begin
 
   begin
     handle.wait(max_wait_timeout_ms: WAIT_MS)
-    exit(1)
+    assert(false, "create_topic against an unreachable broker did not fail")
   rescue Rdkafka::RdkafkaError => e
-    exit(1) unless e.code == :timed_out
-    exit(1) if Process.clock_gettime(Process::CLOCK_MONOTONIC) - started_at > 10
+    elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started_at
+
+    assert_equal(:timed_out, e.code, "error code against an unreachable broker (#{e.message})")
+    assert(elapsed <= 10, "request_timeout_ms: 1_000 failed the request only after #{elapsed.round(2)}s")
   ensure
     unreachable_admin.close
   end
@@ -105,7 +119,7 @@ begin
   report = admin
     .delete_topic(topic_name, operation_timeout_ms: 30_000, request_timeout_ms: 30_000)
     .wait(max_wait_timeout_ms: WAIT_MS)
-  exit(1) unless report.result_name == topic_name
+  assert_equal(topic_name, report.result_name, "delete_topic with timeouts result name")
 ensure
   admin.close
 end

@@ -13,6 +13,7 @@
 require "rdkafka"
 require "securerandom"
 require "stringio"
+require_relative "support/assert"
 
 BOOTSTRAP = "localhost:9092"
 EXPECTED_CALLS = 5
@@ -42,8 +43,8 @@ ensure
   producer.close
 end
 
-exit(1) if calls.size < EXPECTED_CALLS
-exit(1) unless log.string.include?(LOG_LINE)
+assert(calls.size >= EXPECTED_CALLS, "producer statistics callback ran #{calls.size} of #{EXPECTED_CALLS} times in 10s")
+assert(log.string.include?(LOG_LINE), "producer log has no #{LOG_LINE.inspect}:\n#{log.string[-2_000..] || log.string}")
 
 calls.clear
 log.truncate(0)
@@ -61,13 +62,13 @@ begin
   while calls.size < EXPECTED_CALLS && Process.clock_gettime(Process::CLOCK_MONOTONIC) < deadline
     consumer.poll(100)
   end
-rescue RuntimeError
-  exit(1)
+rescue RuntimeError => e
+  fail_spec("consumer poll raised the statistics callback error: #{e.message}")
 ensure
   consumer.close
 end
 
-exit(1) if calls.size < EXPECTED_CALLS
-exit(1) unless log.string.include?(LOG_LINE)
+assert(calls.size >= EXPECTED_CALLS, "consumer statistics callback ran #{calls.size} of #{EXPECTED_CALLS} times in 10s")
+assert(log.string.include?(LOG_LINE), "consumer log has no #{LOG_LINE.inspect}:\n#{log.string[-2_000..] || log.string}")
 
 exit(0)

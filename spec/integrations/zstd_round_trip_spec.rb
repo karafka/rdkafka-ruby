@@ -15,6 +15,7 @@
 
 require_relative "support/mock_cluster"
 require "securerandom"
+require_relative "support/assert"
 
 TOPIC = "it-zstd-round-trip-#{SecureRandom.hex(6)}"
 WAIT_MS = 30_000
@@ -73,5 +74,16 @@ ensure
   consumer&.close
 end
 
-exit(1) unless received == payloads
-exit(1) unless tx_bytes.positive? && tx_bytes < payloads.sum(&:bytesize) / 2
+unless received == payloads
+  index = payloads.each_index.find { |i| received[i] != payloads[i] }
+
+  fail_spec(
+    "received #{received.size} of #{payloads.size} payloads; first mismatch at #{index}: " \
+    "sent #{payloads[index]&.bytesize} bytes, received #{received[index]&.bytesize.inspect} bytes"
+  )
+end
+
+assert(
+  tx_bytes.positive? && tx_bytes < payloads.sum(&:bytesize) / 2,
+  "zstd sent #{tx_bytes} bytes for #{payloads.sum(&:bytesize)} bytes of payloads (expected below half)"
+)

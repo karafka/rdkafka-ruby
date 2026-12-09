@@ -20,6 +20,7 @@ require "openssl"
 require "stringio"
 require "logger"
 require "securerandom"
+require_relative "support/assert"
 require_relative "support/fake_ssl_server"
 
 $stdout.sync = true
@@ -93,10 +94,15 @@ begin
   # Check captured logs for target error patterns
   captured_output.rewind
   captured_output.readlines.each do |line|
-    exit(1) if line.include?("routines::unregistered scheme")
-    exit(1) if line.include?("system library::No such file or directory")
+    assert(!line.include?("routines::unregistered scheme"), "OpenSSL reported an unregistered scheme: #{line.strip}")
+    assert(
+      !line.include?("system library::No such file or directory"),
+      "OpenSSL reported a missing certificate location: #{line.strip}"
+    )
   end
-rescue
+rescue => e
+  puts "FAILED: unexpected #{e.class}: #{e.message}"
+  puts e.backtrace&.first(10)
   exit(2)
 ensure
   consumer&.close if defined?(consumer) && consumer

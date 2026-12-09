@@ -22,6 +22,7 @@
 
 require "rdkafka"
 require "securerandom"
+require_relative "support/assert"
 
 TOPIC = "it-describe-configs-source-#{SecureRandom.hex(6)}"
 BROKER_CONFIG = "log.cleaner.delete.retention.ms"
@@ -68,7 +69,11 @@ begin
       raise unless e.code == :unknown_topic_or_part
     end
 
-    exit(1) if Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+    assert(
+      Process.clock_gettime(Process::CLOCK_MONOTONIC) <= deadline,
+      "delete.retention.ms did not become 86400001 within 30s " \
+      "(last: #{configs&.dig("delete.retention.ms")&.value.inspect})"
+    )
 
     sleep(0.5)
   end
@@ -77,22 +82,40 @@ begin
   broker_inherited = configs.fetch("delete.retention.ms")
   built_in = configs.fetch("compression.type")
 
-  exit(1) unless topic_override.source == Rdkafka::Bindings::RD_KAFKA_CONFIG_SOURCE_DYNAMIC_TOPIC_CONFIG
-  exit(1) unless topic_override.source_name == "DYNAMIC_TOPIC_CONFIG"
-  exit(1) unless topic_override.default.zero?
+  assert_equal(
+    Rdkafka::Bindings::RD_KAFKA_CONFIG_SOURCE_DYNAMIC_TOPIC_CONFIG,
+    topic_override.source,
+    "retention.ms source"
+  )
+  assert_equal("DYNAMIC_TOPIC_CONFIG", topic_override.source_name, "retention.ms source_name")
+  assert_equal(0, topic_override.default, "retention.ms default")
 
-  exit(1) unless broker_inherited.source == Rdkafka::Bindings::RD_KAFKA_CONFIG_SOURCE_DYNAMIC_BROKER_CONFIG
-  exit(1) unless broker_inherited.source_name == "DYNAMIC_BROKER_CONFIG"
-  exit(1) unless broker_inherited.default.zero?
+  assert_equal(
+    Rdkafka::Bindings::RD_KAFKA_CONFIG_SOURCE_DYNAMIC_BROKER_CONFIG,
+    broker_inherited.source,
+    "delete.retention.ms source"
+  )
+  assert_equal("DYNAMIC_BROKER_CONFIG", broker_inherited.source_name, "delete.retention.ms source_name")
+  assert_equal(0, broker_inherited.default, "delete.retention.ms default")
 
-  exit(1) unless built_in.source == Rdkafka::Bindings::RD_KAFKA_CONFIG_SOURCE_DEFAULT_CONFIG
-  exit(1) unless built_in.source_name == "DEFAULT_CONFIG"
-  exit(1) unless built_in.default == 1
+  assert_equal(
+    Rdkafka::Bindings::RD_KAFKA_CONFIG_SOURCE_DEFAULT_CONFIG,
+    built_in.source,
+    "compression.type source"
+  )
+  assert_equal("DEFAULT_CONFIG", built_in.source_name, "compression.type source_name")
+  assert_equal(1, built_in.default, "compression.type default")
 
   synonyms = broker_inherited.synonyms.map { |synonym| [synonym.name, synonym.source_name] }
 
-  exit(1) unless synonyms.include?([BROKER_CONFIG, "DYNAMIC_BROKER_CONFIG"])
-  exit(1) unless synonyms.include?([BROKER_CONFIG, "DEFAULT_CONFIG"])
+  assert(
+    synonyms.include?([BROKER_CONFIG, "DYNAMIC_BROKER_CONFIG"]),
+    "delete.retention.ms synonyms miss #{BROKER_CONFIG} DYNAMIC_BROKER_CONFIG (got: #{synonyms.inspect})"
+  )
+  assert(
+    synonyms.include?([BROKER_CONFIG, "DEFAULT_CONFIG"]),
+    "delete.retention.ms synonyms miss #{BROKER_CONFIG} DEFAULT_CONFIG (got: #{synonyms.inspect})"
+  )
 ensure
   alter_broker_config(admin, broker_id, Rdkafka::Bindings::RD_KAFKA_ALTER_CONFIG_OP_TYPE_DELETE)
   admin.delete_topic(TOPIC).wait(max_wait_timeout_ms: 15_000)

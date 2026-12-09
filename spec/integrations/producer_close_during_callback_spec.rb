@@ -18,6 +18,7 @@
 # - 1: `close` did not return or the refresh failed
 
 require "rdkafka"
+require_relative "support/assert"
 
 $stdout.sync = true
 
@@ -56,6 +57,9 @@ closing.pop
 
 closer = Thread.new { producer.close }
 
-exit(1) unless closer.join(CLOSE_TIMEOUT)
-exit(1) unless results.size == 2
-exit(1) unless Array.new(2) { results.pop }.all?(&:zero?)
+assert(closer.join(CLOSE_TIMEOUT), "close did not return within #{CLOSE_TIMEOUT}s during a token refresh callback")
+assert_equal(2, results.size, "oauthbearer_set_token results (refreshes: #{refreshes})")
+
+set_token_results = Array.new(2) { results.pop }
+
+assert(set_token_results.all?(&:zero?), "oauthbearer_set_token did not return 0 (got: #{set_token_results.inspect})")

@@ -21,6 +21,8 @@
 DEADLINE = 60
 TOPIC = "it-admin-close-pending-#{rand(1_000_000)}"
 
+require_relative "support/assert"
+
 if ENV["CHILD"]
   require "rdkafka"
 
@@ -32,20 +34,25 @@ if ENV["CHILD"]
   admin.close
 
   begin
-    handle.wait(max_wait_timeout_ms: 5_000)
-    exit(1)
+    result = handle.wait(max_wait_timeout_ms: 5_000)
+    fail_spec("create_topic handle succeeded after close (result: #{result.inspect})")
   rescue Rdkafka::RdkafkaError => e
-    exit(1) unless e.code == :destroy
+    assert_equal(:destroy, e.code, "create_topic handle error code after close (error: #{e.message})")
   end
 
   exit
 end
 
+require "tempfile"
+
+# The child output is kept so a failure can show it
+output = Tempfile.new("admin-close-pending")
 pid = Process.spawn(
   { "CHILD" => "1" },
   RbConfig.ruby, "-I#{File.expand_path("../../lib", __dir__)}", __FILE__,
-  out: File::NULL, err: File::NULL
+  %i[out err] => [output.path, "w"]
 )
+child_output = -> { File.read(output.path).then { |text| text[-2_000..] || text } }
 
 deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + DEADLINE
 status = nil
@@ -58,7 +65,7 @@ end
 if status.nil?
   Process.kill(:KILL, pid)
   Process.wait(pid)
-  exit(1)
+  fail_spec("close froze, child killed after #{DEADLINE}s\n#{child_output.call}")
 end
 
-exit(1) unless status.success?
+assert(status.success?, "child failed (#{status.inspect})\n#{child_output.call}")

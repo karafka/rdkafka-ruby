@@ -18,6 +18,7 @@
 # - 1: the request was not in flight at `close`, or the blocked `wait` did not raise `destroy`
 #   right after it
 
+require_relative "support/assert"
 require_relative "support/mock_cluster"
 require_relative "support/blocked_waiter"
 
@@ -35,17 +36,17 @@ MockCluster.run do |cluster|
   begin
     handle = consumer.list_offsets({ TOPIC => [{ partition: 0, offset: :latest }] })
 
-    exit(1) unless cluster.wait_for_request(:list_offsets)
+    assert(cluster.wait_for_request(:list_offsets), "ListOffsets request sent before close")
 
     waiter = BlockedWaiter.start(handle)
-    exit(1) unless waiter
+    assert(waiter, "a thread blocked in wait on the list_offsets handle")
 
     consumer.close
 
     result = waiter.join(WAIT_MS / 1_000.0)&.value
     waiter.kill
 
-    exit(1) unless result == :destroy
+    assert_equal(:destroy, result, "blocked wait result #{WAIT_MS}ms after close (nil: still blocked)")
   ensure
     consumer.close
   end

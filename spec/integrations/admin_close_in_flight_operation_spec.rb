@@ -20,6 +20,7 @@
 # - 1: in a scenario the request was not in flight at `close`, or the blocked `wait` did not raise
 #   `destroy` right after it
 
+require_relative "support/assert"
 require_relative "support/mock_cluster"
 require_relative "support/blocked_waiter"
 
@@ -49,17 +50,21 @@ SCENARIOS.each do |api, start|
     begin
       handle = start.call(admin)
 
-      exit(1) unless cluster.wait_for_request(api)
+      assert(cluster.wait_for_request(api), "#{api}: request sent before close")
 
       waiter = BlockedWaiter.start(handle)
-      exit(1) unless waiter
+      assert(waiter, "#{api}: a thread blocked in wait on the handle")
 
       admin.close
 
       result = waiter.join(WAIT_MS / 1_000.0)&.value
       waiter.kill
 
-      exit(1) unless result == :destroy
+      assert_equal(
+        :destroy,
+        result,
+        "#{api}: blocked wait result #{WAIT_MS}ms after close (nil: still blocked)"
+      )
     ensure
       admin.close
     end

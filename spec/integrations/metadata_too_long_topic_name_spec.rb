@@ -12,15 +12,17 @@
 # - 1: a call did not raise the expected error (a crash ends the process with a signal)
 
 require "rdkafka"
+require_relative "support/assert"
 
 TOO_LONG = "a" * 513
 AT_LIMIT = "a" * 512
 
-def topic_exception?
+# @return [Symbol] code of the Rdkafka::RdkafkaError the block raised, :none when it did not raise
+def error_code
   yield
-  false
+  :none
 rescue Rdkafka::RdkafkaError => e
-  e.code == :topic_exception
+  e.code
 end
 
 admin = Rdkafka::Config.new("bootstrap.servers": "localhost:9092").admin
@@ -31,17 +33,24 @@ consumer = Rdkafka::Config.new(
 ).consumer
 
 begin
-  exit(1) unless topic_exception? { admin.metadata(TOO_LONG) }
-  exit(1) unless topic_exception? { admin.metadata(AT_LIMIT) }
-  exit(1) unless topic_exception? { producer.metadata(TOO_LONG) }
-  exit(1) unless topic_exception? { consumer.metadata(TOO_LONG) }
-  exit(1) unless topic_exception? { consumer.seek_by(TOO_LONG, 0, 0) }
+  assert_equal(:topic_exception, error_code { admin.metadata(TOO_LONG) }, "admin.metadata(513 chars)")
+  assert_equal(:topic_exception, error_code { admin.metadata(AT_LIMIT) }, "admin.metadata(512 chars)")
+  assert_equal(:topic_exception, error_code { producer.metadata(TOO_LONG) }, "producer.metadata(513 chars)")
+  assert_equal(:topic_exception, error_code { consumer.metadata(TOO_LONG) }, "consumer.metadata(513 chars)")
+  assert_equal(
+    :topic_exception,
+    error_code { consumer.seek_by(TOO_LONG, 0, 0) },
+    "consumer.seek_by(513 chars)"
+  )
 
   begin
-    producer.partition_count(TOO_LONG)
-    exit(1)
+    count = producer.partition_count(TOO_LONG)
+    assert(
+      false,
+      "producer.partition_count(513 chars) raises PartitionCountError (returned: #{count.inspect})"
+    )
   rescue Rdkafka::Producer::PartitionCountError => e
-    exit(1) unless e.code == :topic_exception
+    assert_equal(:topic_exception, e.code, "producer.partition_count(513 chars) error code")
   end
 ensure
   consumer.close

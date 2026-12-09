@@ -21,6 +21,7 @@
 require "rdkafka"
 require "securerandom"
 require "logger"
+require_relative "support/assert"
 
 Rdkafka::Config.logger = Logger.new(nil)
 
@@ -57,18 +58,21 @@ THREADS.times { start << true }
 threads.each(&:join)
 
 begin
-  exit(1) unless errors.empty?
+  unless errors.empty?
+    error = errors.pop
+    fail_spec("#{errors.size + 1} thread(s) raised, first: #{error.class}: #{error.message}")
+  end
 
   counts = Rdkafka::Producer.partition_count_cache.to_h
   expected_size = THREADS * TOPICS_PER_THREAD + SHARED_TOPICS.size
 
-  exit(1) unless counts.size == expected_size
+  assert_equal(expected_size, counts.size, "topics in the partition count cache")
 
   until results.empty?
     topic, count = results.pop
     cached = counts[topic]
 
-    exit(1) unless cached && cached[1] == count
+    assert(cached && cached[1] == count, "#{topic}: partition_count returned #{count}, cache holds #{cached.inspect}")
   end
 
   exit(0)

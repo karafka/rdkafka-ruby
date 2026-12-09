@@ -12,6 +12,7 @@
 
 require "rdkafka"
 require "securerandom"
+require_relative "support/assert"
 
 TOPIC = "partition-count-error-#{SecureRandom.hex(6)}"
 
@@ -32,10 +33,26 @@ ensure
   producer.close
 end
 
-exit(1) unless error.is_a?(Rdkafka::Producer::PartitionCountError)
-exit(1) unless error.topic_name == TOPIC && error.message.include?("'#{TOPIC}'")
-exit(1) unless error.cause.instance_of?(Rdkafka::RdkafkaError) && error.cause.code == error.code
-exit(1) unless %i[transport timed_out all_brokers_down resolve].include?(error.code)
-exit(1) unless Rdkafka::Producer.partition_count_cache.to_h[TOPIC].nil?
+assert(
+  error.is_a?(Rdkafka::Producer::PartitionCountError),
+  "expected PartitionCountError (got: #{error.class}: #{error&.message.inspect})"
+)
+assert(
+  error.topic_name == TOPIC && error.message.include?("'#{TOPIC}'"),
+  "error lost the topic (topic_name: #{error.topic_name.inspect}, message: #{error.message.inspect})"
+)
+assert(
+  error.cause.instance_of?(Rdkafka::RdkafkaError) && error.cause.code == error.code,
+  "error cause is not the original error (code: #{error.code.inspect}, " \
+  "cause: #{error.cause.class} #{error.cause.respond_to?(:code) ? error.cause.code.inspect : error.cause.inspect})"
+)
+assert(
+  %i[transport timed_out all_brokers_down resolve].include?(error.code),
+  "unexpected error code #{error.code.inspect}"
+)
+assert(
+  Rdkafka::Producer.partition_count_cache.to_h[TOPIC].nil?,
+  "partition count got cached (#{Rdkafka::Producer.partition_count_cache.to_h[TOPIC].inspect})"
+)
 
 exit(0)

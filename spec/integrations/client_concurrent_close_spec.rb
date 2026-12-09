@@ -17,6 +17,7 @@
 # - 1: a `close` raised, returned something else or returned before its client was closed
 
 require "rdkafka"
+require_relative "support/assert"
 
 THREADS = 16
 ITERATIONS = 50
@@ -28,7 +29,7 @@ CONFIGS = {
 }.freeze
 
 CONFIGS.each do |type, config|
-  ITERATIONS.times do
+  ITERATIONS.times do |iteration|
     client = Rdkafka::Config.new(config).public_send(type)
     barrier = Queue.new
 
@@ -43,7 +44,15 @@ CONFIGS.each do |type, config|
 
     THREADS.times { barrier << true }
 
-    exit(1) unless closers.map(&:value).all?([nil, true])
+    results = closers.map(&:value)
+    unexpected = results.reject { |result| result == [nil, true] }
+
+    assert(
+      unexpected.empty?,
+      "#{type} iteration #{iteration}: every close returned nil with the client closed " \
+      "(#{unexpected.size}/#{THREADS} got [close result, closed?] or error: " \
+      "#{unexpected.uniq.first(5).inspect})"
+    )
   end
 end
 

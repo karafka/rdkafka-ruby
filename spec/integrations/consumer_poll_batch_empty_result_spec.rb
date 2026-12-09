@@ -15,6 +15,7 @@
 # - 0: the batch with messages is mutable and every empty poll returns the same frozen array
 # - 1: messages missing, a frozen batch with messages, or a new or mutable empty result
 
+require_relative "support/assert"
 require_relative "support/mock_cluster"
 require "securerandom"
 
@@ -32,7 +33,7 @@ def wait_for_messages(consumer, count)
   while now < deadline && messages.size < count
     batch = consumer.poll_batch(100, max_items: 10)
 
-    exit(1) if !batch.empty? && batch.frozen?
+    assert(batch.empty? || !batch.frozen?, "batch with messages is not frozen (size: #{batch.size})")
 
     messages.concat(batch)
   end
@@ -55,17 +56,36 @@ MockCluster.run do |cluster|
   begin
     consumer.subscribe(TOPIC)
 
-    exit(1) unless wait_for_messages(consumer, 2).map(&:payload) == ["payload 0", "payload 1"]
+    assert_equal(
+      ["payload 0", "payload 1"],
+      wait_for_messages(consumer, 2).map(&:payload),
+      "payloads polled within #{TIMEOUT}s"
+    )
 
     empty = consumer.poll_batch(100, max_items: 10)
 
-    exit(1) unless empty.empty? && empty.frozen?
-    exit(1) unless consumer.poll_batch(100, max_items: 10).equal?(empty)
-    exit(1) unless consumer.poll_batch_nb(0, max_items: 10).equal?(empty)
+    assert(
+      empty.empty? && empty.frozen?,
+      "drained poll_batch returns a frozen empty array (size: #{empty.size}, frozen: #{empty.frozen?})"
+    )
+
+    again = consumer.poll_batch(100, max_items: 10)
+    assert(
+      again.equal?(empty),
+      "poll_batch returns the same empty array (got: #{again.inspect}, #{again.object_id} vs " \
+      "#{empty.object_id})"
+    )
+
+    non_blocking = consumer.poll_batch_nb(0, max_items: 10)
+    assert(
+      non_blocking.equal?(empty),
+      "poll_batch_nb returns the same empty array (got: #{non_blocking.inspect}, " \
+      "#{non_blocking.object_id} vs #{empty.object_id})"
+    )
 
     begin
       empty << :item
-      exit(1)
+      assert(false, "appending to the empty result raises FrozenError (it became: #{empty.inspect})")
     rescue FrozenError
       nil
     end

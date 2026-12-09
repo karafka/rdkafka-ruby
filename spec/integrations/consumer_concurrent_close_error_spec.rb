@@ -20,6 +20,7 @@
 require "rdkafka"
 require "logger"
 require "stringio"
+require_relative "support/assert"
 
 close_errors = []
 log = StringIO.new
@@ -70,13 +71,13 @@ LateCloser.consumer = consumer
 begin
   consumer.close
   LateCloser.thread.value
-rescue
-  exit(1)
+rescue => e
+  fail_spec("concurrent close raised #{e.class}: #{e.message}\n  #{e.backtrace.first(5).join("\n  ")}")
 end
 
-exit(1) unless consumer.closed?
-exit(1) unless close_errors.size == 1
-exit(1) unless close_errors.first.code == :destroy
-exit(1) if log.string.include?("Unhandled exception")
+assert(consumer.closed?, "consumer is not closed after both close calls")
+assert_equal(1, close_errors.size, "\"Consumer close failed\" errors reported (#{close_errors.map(&:code)})")
+assert_equal(:destroy, close_errors.first.code, "close failure error code")
+assert(!log.string.include?("Unhandled exception"), "unhandled exception logged:\n#{log.string}")
 
 exit(0)

@@ -492,6 +492,8 @@ describe Rdkafka::Consumer do
       end.new
     end
     let(:producer) { consumer }
+    let(:handles) { [] }
+    let(:handles_mutex) { Mutex.new }
 
     before do
       native_kafka.stubs(:closed?).returns(false)
@@ -509,14 +511,14 @@ describe Rdkafka::Consumer do
       Rdkafka::Bindings.expects(:rd_kafka_queue_destroy).with(queue)
       native_kafka.expects(:close)
 
-      described_class.finalizer(native_kafka, [queue]).call
+      described_class.finalizer(native_kafka, [queue], handles, handles_mutex).call
     end
 
     it "does not destroy a queue that was never created" do
       Rdkafka::Bindings.expects(:rd_kafka_queue_destroy).never
       native_kafka.expects(:close)
 
-      described_class.finalizer(native_kafka, []).call
+      described_class.finalizer(native_kafka, [], handles, handles_mutex).call
     end
 
     it "does nothing when the native client is already closed" do
@@ -524,7 +526,7 @@ describe Rdkafka::Consumer do
       native_kafka.expects(:synchronize).never
       native_kafka.expects(:close).never
 
-      described_class.finalizer(native_kafka, [FFI::MemoryPointer.new(:int)]).call
+      described_class.finalizer(native_kafka, [FFI::MemoryPointer.new(:int)], handles, handles_mutex).call
     end
 
     context "when closing the consumer fails" do
@@ -546,7 +548,7 @@ describe Rdkafka::Consumer do
           errors << error
         end
 
-        described_class.finalizer(native_kafka, [FFI::MemoryPointer.new(:int)]).call
+        described_class.finalizer(native_kafka, [FFI::MemoryPointer.new(:int)], handles, handles_mutex).call
 
         assert_equal(1, errors.size)
         assert_equal(:destroy, errors.first.code)
@@ -568,7 +570,7 @@ describe Rdkafka::Consumer do
         end
         stub_const("Rdkafka::Bindings::ErrorCallback", two_arity_callback)
 
-        described_class.finalizer(native_kafka, []).call
+        described_class.finalizer(native_kafka, [], handles, handles_mutex).call
 
         assert_equal(1, received.size)
         assert_equal("rdkafka#consumer-1", received.first[0])
@@ -581,13 +583,13 @@ describe Rdkafka::Consumer do
         Rdkafka::Config.logger.expects(:error).with(regexp_matches(/callback failure/))
         native_kafka.expects(:close)
 
-        described_class.finalizer(native_kafka, []).call
+        described_class.finalizer(native_kafka, [], handles, handles_mutex).call
       end
 
       it "does not raise without an error callback" do
         native_kafka.expects(:close)
 
-        described_class.finalizer(native_kafka, []).call
+        described_class.finalizer(native_kafka, [], handles, handles_mutex).call
       end
     end
 
@@ -597,7 +599,7 @@ describe Rdkafka::Consumer do
       Rdkafka::Bindings::ErrorCallback.expects(:call).never
       Rdkafka::Config.logger.expects(:error).never
 
-      described_class.finalizer(native_kafka, []).call
+      described_class.finalizer(native_kafka, [], handles, handles_mutex).call
 
       assert_empty(errors)
     end
@@ -1422,6 +1424,20 @@ describe Rdkafka::Consumer do
       it "fails its handle with destroy on close" do
         handle = consumer.list_offsets({ topic => [{ partition: 0, offset: :latest }] })
         consumer.close
+
+        error = assert_raises(Rdkafka::RdkafkaError) { handle.wait(max_wait_timeout_ms: 2_000) }
+        assert_equal(:destroy, error.code)
+      end
+
+      it "fails its handle with destroy when the consumer is garbage collected" do
+        finalizer = nil
+        ObjectSpace.stubs(:define_finalizer).with do |object, callable|
+          finalizer = callable if object.is_a?(described_class)
+          true
+        end
+
+        handle = consumer.list_offsets({ topic => [{ partition: 0, offset: :latest }] })
+        finalizer.call(consumer.object_id)
 
         error = assert_raises(Rdkafka::RdkafkaError) { handle.wait(max_wait_timeout_ms: 2_000) }
         assert_equal(:destroy, error.code)

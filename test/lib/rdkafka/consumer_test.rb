@@ -2553,7 +2553,7 @@ describe Rdkafka::Consumer do
       producer.close
     end
 
-    it "consumes messages continuously for 30 seconds" do
+    it "consumes messages continuously for 15 seconds" do
       consumer.subscribe(topic)
       wait_for_assignment(consumer)
 
@@ -2564,8 +2564,9 @@ describe Rdkafka::Consumer do
       producer
 
       # A fixed count, so a slow delivery on a loaded runner cannot lower the total. Sends are
-      # paced against the start time to keep production spread over the 30 seconds, which with
-      # the 30 second assignment wait and the drain bound stays within the per-test timeout
+      # paced against the start time to keep production spread over the 15 seconds, short enough
+      # that the topic creation and assignment waits (30 seconds each) plus the drain bound stay
+      # within the per-test timeout
       @producer_thread = Thread.new do
         messages_count.times do |counter|
           break if @stop_producing
@@ -2577,13 +2578,13 @@ describe Rdkafka::Consumer do
             partition: 0
           ).wait
 
-          delay = start_time + ((counter + 1) * 0.5) - Time.now
+          delay = start_time + ((counter + 1) * 0.25) - Time.now
           sleep(delay) if delay.positive?
         end
       end
 
-      # Bounded above 30s so a broken consumer fails instead of hanging
-      drain_deadline = start_time + 40
+      # Bounded above 15s so a broken consumer fails instead of hanging
+      drain_deadline = start_time + 20
       while messages_consumed < messages_count && Time.now < drain_deadline
         message = consumer.poll(1000)
         next unless message

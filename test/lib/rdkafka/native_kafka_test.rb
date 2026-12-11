@@ -171,6 +171,33 @@ describe Rdkafka::NativeKafka do
 
     assert_predicate(client, :closed?)
   end
+
+  describe ".outside_trap" do
+    it "yields on the current thread outside a signal trap handler" do
+      assert_equal(:value, described_class.outside_trap { :value })
+    end
+  end
+
+  describe ".trap_context?" do
+    before { skip "JRuby trap handlers do not run in a trap context" if defined?(JRUBY_VERSION) }
+
+    it "reports false outside a signal trap handler" do
+      refute_predicate(described_class, :trap_context?)
+    end
+
+    it "reports true while a signal trap handler runs" do
+      reported = nil
+      trap("USR1") { reported = described_class.trap_context? }
+      Process.kill("USR1", Process.pid)
+
+      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 5
+      sleep(0.01) while reported.nil? && Process.clock_gettime(Process::CLOCK_MONOTONIC) < deadline
+
+      assert(reported)
+    ensure
+      trap("USR1", "DEFAULT")
+    end
+  end
 end
 
 # Separate describe block for FD API tests to avoid interference with mocked threading tests

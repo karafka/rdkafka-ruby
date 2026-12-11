@@ -650,3 +650,64 @@ describe Rdkafka::NativeKafka, "#with_inner when a signal trap handler raises" d
     end
   end
 end
+
+# Separate describe block for the trap-context helpers: the block above stubs `Thread.new`, and
+# `.outside_trap` needs a real thread
+describe Rdkafka::NativeKafka, ".outside_trap and .trap_context?" do
+  before { skip "JRuby trap handlers do not run in a trap context" if defined?(JRUBY_VERSION) }
+
+  it "yields on the current thread outside a signal trap handler" do
+    assert_equal(:value, described_class.outside_trap { :value })
+  end
+
+  it "returns nil and runs the teardown on another thread in a signal trap handler" do
+    ran = []
+    reported = :unset
+    trap("USR1") { reported = described_class.outside_trap { ran << :value } }
+    Process.kill("USR1", Process.pid)
+
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 5
+    while ran.empty? && Process.clock_gettime(Process::CLOCK_MONOTONIC) < deadline
+      sleep(0.01)
+    end
+
+    assert_nil(reported)
+    assert_equal([:value], ran)
+  ensure
+    trap("USR1", "DEFAULT")
+  end
+
+  it "does not wait for a teardown blocked on a lock the trapping thread holds" do
+    mutex = Mutex.new
+    reported = :unset
+    trap("USR1") { reported = described_class.outside_trap { mutex.synchronize { nil } } }
+
+    mutex.synchronize { Process.kill("USR1", Process.pid) }
+
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 5
+    while reported == :unset && Process.clock_gettime(Process::CLOCK_MONOTONIC) < deadline
+      sleep(0.01)
+    end
+
+    assert_nil(reported)
+  ensure
+    trap("USR1", "DEFAULT")
+  end
+
+  it "reports false outside a signal trap handler" do
+    refute_predicate(described_class, :trap_context?)
+  end
+
+  it "reports true while a signal trap handler runs" do
+    reported = nil
+    trap("USR1") { reported = described_class.trap_context? }
+    Process.kill("USR1", Process.pid)
+
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 5
+    sleep(0.01) while reported.nil? && Process.clock_gettime(Process::CLOCK_MONOTONIC) < deadline
+
+    assert(reported)
+  ensure
+    trap("USR1", "DEFAULT")
+  end
+end

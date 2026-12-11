@@ -70,19 +70,21 @@ module Rdkafka
       # @return [Proc] finalizer proc that must not reference the consumer instance
       def finalizer(native_kafka, queue_holder, handles, handles_mutex)
         proc do
-          next if native_kafka.closed?
+          NativeKafka.outside_trap do
+            next if native_kafka.closed?
 
-          native_kafka.synchronize do |inner|
-            close_response = Rdkafka::Bindings.rd_kafka_consumer_close(inner)
+            native_kafka.synchronize do |inner|
+              close_response = Rdkafka::Bindings.rd_kafka_consumer_close(inner)
 
-            queue = queue_holder[0]
-            Rdkafka::Bindings.rd_kafka_queue_destroy(queue) if queue
+              queue = queue_holder[0]
+              Rdkafka::Bindings.rd_kafka_queue_destroy(queue) if queue
 
-            report_close_error(native_kafka, close_response)
+              report_close_error(native_kafka, close_response)
+            end
+
+            native_kafka.close
+            Helpers::HandleTracking.fail_unresolved(handles, handles_mutex)
           end
-
-          native_kafka.close
-          Helpers::HandleTracking.fail_unresolved(handles, handles_mutex)
         end
       end
 

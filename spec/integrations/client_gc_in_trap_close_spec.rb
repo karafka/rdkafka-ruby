@@ -22,11 +22,14 @@
 #
 # No broker is required: the clients only retry their background connections.
 #
+# The teardown needs a mutex, so in a trap context it runs on a thread the handler does not wait
+# for: waiting for it could wait for the interrupted thread itself, which may hold a lock the
+# teardown needs. The destroy therefore often finishes after the handler returns, which is why the
+# spec waits for it with a deadline instead of asserting it happened inside the handler.
+#
 # Exit codes:
-# - 0: in every scenario the child destroyed the native client while its trap handler ran and
-#   exited with 0
-# - 1: a scenario did not destroy the native client in the trap handler, or its child did not exit
-#   with 0
+# - 0: in every scenario the child destroyed the native client and exited with 0
+# - 1: a scenario did not destroy the native client, or its child did not exit with 0
 
 require "rdkafka"
 require_relative "support/assert"
@@ -37,11 +40,6 @@ unless defined?(JRUBY_VERSION)
   SIGNAL = "USR1"
   BOOTSTRAP = { "bootstrap.servers": "127.0.0.1:9999" }
   CONSUMER = BOOTSTRAP.merge("group.id": "it-client-gc-in-trap")
-  # Whether the trap handler of the current process is on the stack, read by the `rd_kafka_destroy`
-  # counter to tell a destroy that ran in the trap context from one that ran after it
-  IN_TRAP = []
-  # Whether a destroy was counted while the trap handler was on the stack
-  DESTROYED_IN_TRAP = []
   TOPIC = "it-client-gc-in-trap-#{rand(1_000_000)}"
   GROUP_ID = "it-client-gc-in-trap"
   # How long the mock cluster withholds the response, so the request is in flight when the client
@@ -49,32 +47,38 @@ unless defined?(JRUBY_VERSION)
   DELAY_MS = 60_000
   # How long the spec waits for the collected client to fail its handle
   WAIT_MS = 30_000
+  # How long the spec waits for a teardown that runs on a thread the trap handler does not join
+  TEARDOWN_WAIT_S = 30
 
   SCENARIOS = {
     admin: ->(holder) { holder << Rdkafka::Config.new(BOOTSTRAP).admin },
     consumer: ->(holder) { holder << Rdkafka::Config.new(CONSUMER).consumer }
   }.freeze
 
-  NativeCallCounter.watch(:rd_kafka_new)
-  NativeCallCounter.watch(:rd_kafka_destroy) do
-    DESTROYED_IN_TRAP[0] = IN_TRAP[0]
-    true
+  # Waits for a condition that another thread has to make true
+  # @return [Boolean] whether the condition happened
+  def waited_until?
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + TEARDOWN_WAIT_S
+
+    until yield || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+      sleep 0.01
+    end
+
+    yield
   end
+
+  NativeCallCounter.watch(:rd_kafka_new)
+  NativeCallCounter.watch(:rd_kafka_destroy)
 
   SCENARIOS.each do |scenario, build|
     NativeCallCounter.reset
-    DESTROYED_IN_TRAP.clear
 
     pid = fork do
-      IN_TRAP[0] = false
-
       trap(SIGNAL) do
-        IN_TRAP[0] = true
         GC.start
         # MRI runs the finalizers of the collected objects when it next handles interrupts, so the
         # handler blocks once to get them running on its own stack
         sleep 0.1
-        IN_TRAP[0] = false
       end
 
       holder = []
@@ -82,11 +86,11 @@ unless defined?(JRUBY_VERSION)
       holder.clear
 
       Process.kill(SIGNAL, Process.pid)
-      sleep 0.5
+
+      destroyed = waited_until? { NativeCallCounter.count(:rd_kafka_destroy) == 1 }
 
       assert_equal(1, NativeCallCounter.count(:rd_kafka_new), "#{scenario}: native clients created")
-      assert_equal(1, NativeCallCounter.count(:rd_kafka_destroy), "#{scenario}: native clients destroyed")
-      assert_equal(true, DESTROYED_IN_TRAP[0], "#{scenario}: the destroy did not run in the trap handler")
+      assert(destroyed, "#{scenario}: native clients destroyed")
     end
 
     Process.wait(pid)

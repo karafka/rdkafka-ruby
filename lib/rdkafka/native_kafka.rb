@@ -11,6 +11,34 @@ module Rdkafka
 
     private_constant :DEFER_INTERRUPTS
 
+    class << self
+      # Runs a teardown that needs a mutex outside a signal trap handler.
+      #
+      # MRI refuses every mutex and condition variable inside a signal trap handler with
+      # `ThreadError: can't be called from trap context`, and a GC finalizer runs there when a trap
+      # handler triggers the collection. A teardown that stops there leaves the native client open
+      # with its threads running, and the process segfaults at exit. `Thread#join` is allowed in a
+      # trap context, so the teardown runs on a thread joined here. A client that is being
+      # collected has no operation in progress on this thread, so the thread never waits for this
+      # one.
+      #
+      # @yield the teardown to run
+      # @return [Object] the block result
+      def outside_trap
+        return yield unless trap_context?
+
+        Thread.new { yield }.join
+      end
+
+      # @return [Boolean] whether the current thread runs a signal trap handler
+      def trap_context?
+        Mutex.new.synchronize { nil }
+        false
+      rescue ThreadError
+        true
+      end
+    end
+
     # Creates a new NativeKafka wrapper
     # @param inner [FFI::Pointer] pointer to the native Kafka handle
     # @param run_polling_thread [Boolean] whether to run a background polling thread
@@ -238,8 +266,12 @@ module Rdkafka
     # @param object_id [Integer, nil] optional object ID (unused, for finalizer compatibility)
     # @yield optional block to execute before destroying the handle
     # @return [nil]
-    def close(object_id = nil)
+    def close(object_id = nil, &block)
       return if closed?
+
+      # A GC finalizer can run inside a signal trap handler, where every mutex raises
+      # `ThreadError` and this teardown would stop with the native client still open
+      return self.class.outside_trap { close(&block) } if self.class.trap_context?
 
       # Indicate to the outside world that we are closing
       @closing = true

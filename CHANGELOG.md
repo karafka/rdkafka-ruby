@@ -45,6 +45,7 @@
 - [Fix] Fail with `destroy` admin operations whose request is in flight at `Admin#close` or when the admin is garbage collected (e.g. `alter_consumer_group_offsets`), instead of leaving `wait` on their handles blocked until its timeout.
 - [Fix] Fail with `destroy` a `Consumer#list_offsets` whose request is in flight at `Consumer#close` or when the consumer is garbage collected, instead of leaving `wait` on its handle blocked until its timeout.
 - [Fix] Stop `close` from hanging when a callback on the polling thread (a delivery report, the oauthbearer token refresh) uses the client while `close` runs. Ported from karafka-rdkafka (#625).
+- [Fix] Release the native client when a client is garbage collected inside a signal `trap` handler, as can happen in a forked process. It used to stay open with its threads running, and the process segfaulted at exit.
 - [Fix] Raise `Rdkafka::RdkafkaError` (`topic_exception`) from `#metadata`, `Producer#partition_count` and `Consumer#seek_by` for a topic name longer than 512 characters instead of crashing the process with a segmentation fault. Ported from karafka-rdkafka (#659).
 - [Fix] Keep duplicate broker names in statistics from crashing the client, and log an exception raised from the statistics callback instead of killing the producer polling thread or raising it from the consumer poll methods. Ported from karafka-rdkafka (#664).
 

@@ -173,8 +173,45 @@ describe Rdkafka::NativeKafka do
   end
 
   describe ".outside_trap" do
+    before { skip "JRuby trap handlers do not run in a trap context" if defined?(JRUBY_VERSION) }
+
     it "yields on the current thread outside a signal trap handler" do
       assert_equal(:value, described_class.outside_trap { :value })
+    end
+
+    it "returns nil and runs the teardown on another thread in a signal trap handler" do
+      ran = []
+      reported = :unset
+      trap("USR1") { reported = described_class.outside_trap { ran << :value } }
+      Process.kill("USR1", Process.pid)
+
+      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 5
+      while ran.empty? && Process.clock_gettime(Process::CLOCK_MONOTONIC) < deadline
+        sleep(0.01)
+      end
+
+      assert_nil(reported)
+      assert_equal([:value], ran)
+    ensure
+      trap("USR1", "DEFAULT")
+    end
+
+    it "does not wait for a teardown blocked on a lock the trapping thread holds" do
+      mutex = Mutex.new
+      reported = :unset
+      trap("USR1") do
+        mutex.synchronize do
+          reported = described_class.outside_trap { mutex.synchronize { nil } }
+        end
+      end
+      Process.kill("USR1", Process.pid)
+
+      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 5
+      sleep(0.01) while reported == :unset && Process.clock_gettime(Process::CLOCK_MONOTONIC) < deadline
+
+      assert_nil(reported)
+    ensure
+      trap("USR1", "DEFAULT")
     end
   end
 

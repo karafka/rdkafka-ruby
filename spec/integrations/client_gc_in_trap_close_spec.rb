@@ -9,8 +9,9 @@
 # stayed open with its threads running, and nothing destroyed it later.
 #
 # Scenarios, each in its own forked child, which collects one client in a trap handler:
-# - admin
-# - consumer
+# - admin and consumer with nothing in flight: the native client is destroyed
+# - admin and consumer with a request in flight: the operation handle fails with `destroy`, so a
+#   waiting thread does not wait for its whole timeout
 #
 # The client is created in a thread that ends, so no live thread stack refers to it once the holder
 # is cleared: Ruby's GC scans thread stacks conservatively. A producer cannot be a scenario: its
@@ -29,6 +30,7 @@
 
 require "rdkafka"
 require_relative "support/assert"
+require_relative "support/mock_cluster"
 require_relative "support/native_call_counter"
 
 unless defined?(JRUBY_VERSION)
@@ -40,6 +42,13 @@ unless defined?(JRUBY_VERSION)
   IN_TRAP = []
   # Whether a destroy was counted while the trap handler was on the stack
   DESTROYED_IN_TRAP = []
+  TOPIC = "it-client-gc-in-trap-#{rand(1_000_000)}"
+  GROUP_ID = "it-client-gc-in-trap"
+  # How long the mock cluster withholds the response, so the request is in flight when the client
+  # is collected
+  DELAY_MS = 60_000
+  # How long the spec waits for the collected client to fail its handle
+  WAIT_MS = 30_000
 
   SCENARIOS = {
     admin: ->(holder) { holder << Rdkafka::Config.new(BOOTSTRAP).admin },
@@ -78,6 +87,66 @@ unless defined?(JRUBY_VERSION)
       assert_equal(1, NativeCallCounter.count(:rd_kafka_new), "#{scenario}: native clients created")
       assert_equal(1, NativeCallCounter.count(:rd_kafka_destroy), "#{scenario}: native clients destroyed")
       assert_equal(true, DESTROYED_IN_TRAP[0], "#{scenario}: the destroy did not run in the trap handler")
+    end
+
+    Process.wait(pid)
+
+    assert_equal(0, $?.exitstatus, "#{scenario}: child exit status (signal #{$?.termsig})")
+  end
+
+  # A client collected in a trap handler must also fail the operations it started, or a thread
+  # waiting on one of their handles waits for its whole timeout
+  PENDING_SCENARIOS = {
+    admin: [
+      :offset_commit,
+      lambda do |cluster, holder|
+        holder << cluster.config.admin
+        tpl = Rdkafka::Consumer::TopicPartitionList.new
+        tpl.add_topic_and_partitions_with_offsets(TOPIC, 0 => 1)
+        holder.last.alter_consumer_group_offsets(GROUP_ID, tpl)
+      end
+    ],
+    consumer: [
+      :list_offsets,
+      lambda do |cluster, holder|
+        holder << cluster.config("group.id": GROUP_ID).consumer
+        holder.last.list_offsets({ TOPIC => [{ partition: 0, offset: :latest }] })
+      end
+    ]
+  }.freeze
+
+  PENDING_SCENARIOS.each do |scenario, (api, start)|
+    pid = fork do
+      trap(SIGNAL) do
+        GC.start
+        sleep 0.1
+      end
+
+      MockCluster.run do |cluster|
+        cluster.create_topic(TOPIC, 1)
+        cluster.start_request_tracking
+        cluster.delay_requests(api, DELAY_MS)
+
+        holder = []
+        handle = Thread.new { start.call(cluster, holder) }.value
+        assert(cluster.wait_for_request(api), "#{scenario}: no #{api} request reached the mock cluster")
+        holder.clear
+
+        Process.kill(SIGNAL, Process.pid)
+
+        code = begin
+          handle.wait(max_wait_timeout_ms: WAIT_MS)
+          :resolved
+        rescue Rdkafka::RdkafkaError => error
+          error.code
+        end
+
+        assert_equal(
+          :destroy,
+          code,
+          "#{scenario}: pending handle result after the GC in the trap handler"
+        )
+      end
     end
 
     Process.wait(pid)

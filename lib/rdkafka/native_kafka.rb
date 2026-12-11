@@ -17,17 +17,20 @@ module Rdkafka
       # MRI refuses every mutex and condition variable inside a signal trap handler with
       # `ThreadError: can't be called from trap context`, and a GC finalizer runs there when a trap
       # handler triggers the collection. A teardown that stops there leaves the native client open
-      # with its threads running, and the process segfaults at exit. `Thread#join` is allowed in a
-      # trap context, so the teardown runs on a thread joined here. A client that is being
-      # collected has no operation in progress on this thread, so the thread never waits for this
-      # one.
+      # with its threads running, and the process segfaults at exit, so it runs on a new thread.
+      #
+      # That thread is not joined: a trap handler runs on the main thread and can interrupt that
+      # thread while it holds a lock the teardown needs, the `AbstractHandle` registry lock or this
+      # client's own access lock. Joining here would wait for a thread waiting on this one.
       #
       # @yield the teardown to run
-      # @return [Object] the block result
+      # @return [Object, nil] the block result, or nil when the teardown went to another thread
       def outside_trap
         return yield unless trap_context?
 
-        Thread.new { yield }.join
+        Thread.new { yield }
+
+        nil
       end
 
       # @return [Boolean] whether the current thread runs a signal trap handler

@@ -5,8 +5,8 @@
 #
 # A trap handler that runs the GC collects the client, and MRI then runs the client's Ruby
 # finalizer with the trap handler still on the stack. MRI refuses every mutex and condition
-# variable in that context, so the finalizer stopped before `rd_kafka_destroy`: the native client
-# stayed open with its threads running, and nothing destroyed it later.
+# variable in that context, so a teardown that takes one cannot run there: without care the
+# native client stays open with its threads running and the process segfaults at exit.
 #
 # Scenarios, each in its own forked child, which collects one client in a trap handler:
 # - admin and consumer with nothing in flight: the native client is destroyed

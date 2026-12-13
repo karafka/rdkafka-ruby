@@ -12,6 +12,9 @@
 # - admin and consumer with nothing in flight: the native client is destroyed
 # - admin and consumer with a request in flight: the operation handle fails with `destroy`, so a
 #   waiting thread does not wait for its whole timeout
+# - a direct `close` of the producer and of the admin inside the handler: the native client is
+#   destroyed too; `Admin#close` raises `ThreadError` there - the handle bookkeeping needs a
+#   mutex - after starting the release, which still runs
 #
 # The client is created in a thread that ends, so no live thread stack refers to it once the holder
 # is cleared: Ruby's GC scans thread stacks conservatively. A producer cannot be a scenario: its
@@ -151,6 +154,53 @@ unless defined?(JRUBY_VERSION)
           "#{scenario}: pending handle result after the GC in the trap handler"
         )
       end
+    end
+
+    Process.wait(pid)
+
+    assert_equal(0, $?.exitstatus, "#{scenario}: child exit status (signal #{$?.termsig})")
+  end
+
+  # A `close` called directly inside a trap handler must release the native client the same way.
+  # The admin's handle bookkeeping cannot run there, so `Admin#close` raises `ThreadError` after
+  # starting the release; the release still runs and the client is destroyed.
+  DIRECT_CLOSE_SCENARIOS = {
+    producer: [
+      -> { Rdkafka::Config.new(BOOTSTRAP).producer },
+      lambda do |client|
+        client.close
+        false
+      end
+    ],
+    admin: [
+      -> { Rdkafka::Config.new(BOOTSTRAP).admin },
+      lambda do |client|
+        client.close
+        false
+      rescue ThreadError
+        true
+      end
+    ]
+  }.freeze
+
+  DIRECT_CLOSE_SCENARIOS.each do |scenario, (build, close_in_trap)|
+    NativeCallCounter.reset
+
+    pid = fork do
+      client = build.call
+
+      raised = nil
+
+      trap(SIGNAL) do
+        raised = close_in_trap.call(client)
+      end
+
+      Process.kill(SIGNAL, Process.pid)
+
+      destroyed = waited_until? { NativeCallCounter.count(:rd_kafka_destroy) == 1 }
+
+      assert_equal(scenario == :admin, !!raised, "#{scenario}: close in the trap handler raise")
+      assert(destroyed, "#{scenario}: native client not destroyed after close in the trap handler")
     end
 
     Process.wait(pid)

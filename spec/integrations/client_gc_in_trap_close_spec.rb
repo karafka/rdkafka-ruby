@@ -14,8 +14,10 @@
 # - admin and consumer with a request in flight: the operation handle fails with `destroy`, so a
 #   waiting thread does not wait for its whole timeout
 # - a direct `close` of the producer and of the admin inside the handler: the native client is
-#   destroyed too; `Admin#close` raises `ThreadError` there - the handle bookkeeping needs a
-#   mutex - after starting the release, which still runs
+#   destroyed too; neither close raises there - the admin's handle bookkeeping defers itself when
+#   it cannot take the mutex
+# - the admin with a request in flight, closed in the handler: the handle fails with `destroy`
+#   too, from the deferred bookkeeping
 #
 # A collected client is created in a thread that ends, so no live thread stack refers to it once
 # the holder is cleared: Ruby's GC scans thread stacks conservatively. A producer cannot be a
@@ -164,41 +166,28 @@ unless defined?(JRUBY_VERSION)
   end
 
   DIRECT_CLOSE_SCENARIOS = {
-    producer: [
-      -> { Rdkafka::Config.new(BOOTSTRAP).producer },
-      lambda do |client|
-        client.close
-        false
-      end
-    ],
-    admin: [
-      -> { Rdkafka::Config.new(BOOTSTRAP).admin },
-      lambda do |client|
-        client.close
-        false
-      rescue ThreadError
-        true
-      end
-    ]
+    producer: -> { Rdkafka::Config.new(BOOTSTRAP).producer },
+    admin: -> { Rdkafka::Config.new(BOOTSTRAP).admin }
   }.freeze
 
-  DIRECT_CLOSE_SCENARIOS.each do |scenario, (build, close_in_trap)|
+  DIRECT_CLOSE_SCENARIOS.each do |scenario, build|
     NativeCallCounter.reset
 
     pid = fork do
       client = build.call
 
-      raised = nil
+      closed = nil
 
       trap(SIGNAL) do
-        raised = close_in_trap.call(client)
+        client.close
+        closed = true
       end
 
       Process.kill(SIGNAL, Process.pid)
 
       destroyed = waited_until? { NativeCallCounter.count(:rd_kafka_destroy) == 1 }
 
-      assert_equal(scenario == :admin, !!raised, "#{scenario}: close in the trap handler raise")
+      assert_equal(true, closed, "#{scenario}: close in the trap handler raised")
       assert(destroyed, "#{scenario}: native client not destroyed after close in the trap handler")
     end
 
@@ -206,4 +195,41 @@ unless defined?(JRUBY_VERSION)
 
     assert_equal(0, $?.exitstatus, "#{scenario}: child exit status (signal #{$?.termsig})")
   end
+
+  # An admin closed in a trap handler with a request in flight must also fail the operation it
+  # started: the handle bookkeeping defers to a thread when it cannot take the mutex there
+  pid = fork do
+    admin = nil
+
+    trap(SIGNAL) do
+      admin.close
+    end
+
+    MockCluster.run do |cluster|
+      cluster.create_topic(TOPIC, 1)
+      cluster.start_request_tracking
+      cluster.delay_requests(:offset_commit, DELAY_MS)
+
+      admin = cluster.config.admin
+      tpl = Rdkafka::Consumer::TopicPartitionList.new
+      tpl.add_topic_and_partitions_with_offsets(TOPIC, 0 => 1)
+      handle = admin.alter_consumer_group_offsets(GROUP_ID, tpl)
+      assert(cluster.wait_for_request(:offset_commit), "admin-close: no offset_commit request reached the mock cluster")
+
+      Process.kill(SIGNAL, Process.pid)
+
+      code = begin
+        handle.wait(max_wait_timeout_ms: WAIT_MS)
+        :resolved
+      rescue Rdkafka::RdkafkaError => error
+        error.code
+      end
+
+      assert_equal(:destroy, code, "admin-close: in-flight handle result after close in the trap handler")
+    end
+  end
+
+  Process.wait(pid)
+
+  assert_equal(0, $?.exitstatus, "admin-close: child exit status (signal #{$?.termsig})")
 end

@@ -29,6 +29,12 @@ module Rdkafka
             handle[:response] = Rdkafka::Bindings::RD_KAFKA_RESP_ERR__DESTROY
             handle.unlock
           end
+        rescue ThreadError
+          # A `close` called from a signal trap handler reaches this in a trap context, where no
+          # mutex can be taken but a thread can be started
+          Thread.new { fail_unresolved(handles, handles_mutex) }
+
+          nil
         end
       end
 

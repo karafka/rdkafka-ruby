@@ -52,6 +52,7 @@ on:
     - cron: '0 3 */3 * *'
   workflow_dispatch:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - '.github/workflows/ci_linux_debian_x86_64_gnu_complementary.yml'
       - 'spec/integrations/**'
@@ -71,6 +72,7 @@ env:
 
 jobs:
   build_precompiled:
+    if: github.event.pull_request.draft != true
     timeout-minutes: 50
     strategy:
       fail-fast: false
@@ -158,6 +160,7 @@ jobs:
           retention-days: 1
 
   specs_install:
+    if: github.event.pull_request.draft != true
     timeout-minutes: 50
     strategy:
       fail-fast: false
@@ -286,6 +289,7 @@ jobs:
               bin/integrations'
 
   specs_precompiled:
+    if: github.event.pull_request.draft != true
     timeout-minutes: 50
     needs: build_precompiled
     strategy:
@@ -390,7 +394,7 @@ jobs:
   ci-success:
     name: CI Linux Complementary Debian Multi-Version x86_64 GNU Success
     runs-on: ubuntu-latest
-    if: always()
+    if: (always()) && github.event.pull_request.draft != true
     needs:
       - specs_install
       - build_precompiled

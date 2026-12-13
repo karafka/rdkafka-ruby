@@ -47,6 +47,7 @@ on:
     - cron: '0 4 */3 * *'
   workflow_dispatch:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - '.github/workflows/ci_linux_ubuntu_aarch64_gnu_complementary.yml'
       - 'spec/integrations/**'
@@ -66,6 +67,7 @@ env:
 
 jobs:
   build_precompiled:
+    if: github.event.pull_request.draft != true
     timeout-minutes: 30
     # We precompile in an Ubuntu 22.04 container, gate on a GLIBC_2.34 floor and check
     # compatibility by running specs since we aim to release only one precompiled version for
@@ -151,6 +153,7 @@ jobs:
           retention-days: 1
 
   specs_install:
+    if: github.event.pull_request.draft != true
     timeout-minutes: 50
     strategy:
       fail-fast: false
@@ -240,6 +243,7 @@ jobs:
         run: bin/integrations
 
   specs_precompiled:
+    if: github.event.pull_request.draft != true
     timeout-minutes: 30
     needs: build_precompiled
     strategy:
@@ -349,7 +353,7 @@ jobs:
   ci-success:
     name: CI Linux Complementary Ubuntu aarch64 GNU Success
     runs-on: ubuntu-latest
-    if: always()
+    if: (always()) && github.event.pull_request.draft != true
     needs:
       - specs_install
       - build_precompiled

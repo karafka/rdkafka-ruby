@@ -29,6 +29,7 @@ concurrency:
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [ master ]
   schedule:
     - cron: '0 1 * * *'
@@ -44,6 +45,7 @@ jobs:
   # Docs-only pull requests skip the jobs below; the Success job still reports success,
   # so the required check does not stay pending
   changes:
+    if: github.event.pull_request.draft != true
     uses: ./.github/workflows/ci_changes.yml
     # actions: read lets it find the last green run of this workflow
     permissions:
@@ -53,7 +55,7 @@ jobs:
   specs_install:
     timeout-minutes: 45
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: (needs.changes.outputs.code == 'true') && github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -130,7 +132,7 @@ jobs:
   build_precompiled:
     timeout-minutes: 45
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: (needs.changes.outputs.code == 'true') && github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     container:
       # Similar to GNU, we build on the oldest for ABI compatibility
@@ -165,6 +167,7 @@ jobs:
           retention-days: 1
 
   specs_precompiled:
+    if: github.event.pull_request.draft != true
     timeout-minutes: 30
     runs-on: ubuntu-latest
     needs: build_precompiled
@@ -234,7 +237,7 @@ jobs:
   ci-success:
     name: CI Linux Alpine x86_64 musl Success
     runs-on: ubuntu-latest
-    if: always()
+    if: (always()) && github.event.pull_request.draft != true
     needs:
       - changes
       - specs_install

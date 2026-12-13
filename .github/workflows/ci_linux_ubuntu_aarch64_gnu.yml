@@ -47,6 +47,7 @@ concurrency:
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [ master ]
   schedule:
     - cron: '0 4 * * *'
@@ -62,6 +63,7 @@ jobs:
   # Docs-only pull requests skip the jobs below; the Success job still reports success,
   # so the required check does not stay pending
   changes:
+    if: github.event.pull_request.draft != true
     uses: ./.github/workflows/ci_changes.yml
     # actions: read lets it find the last green run of this workflow
     permissions:
@@ -71,7 +73,7 @@ jobs:
   specs_install:
     timeout-minutes: 45
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: (needs.changes.outputs.code == 'true') && github.event.pull_request.draft != true
     strategy:
       fail-fast: false
       matrix:
@@ -154,7 +156,7 @@ jobs:
   build_precompiled:
     timeout-minutes: 30
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: (needs.changes.outputs.code == 'true') && github.event.pull_request.draft != true
     # We precompile in an Ubuntu 22.04 container, gate on a GLIBC_2.34 floor and check
     # compatibility by running specs since we aim to release only one precompiled version for
     # all supported Linux versions. This is why we do not want Renovate to update the image
@@ -239,6 +241,7 @@ jobs:
           retention-days: 1
 
   specs_precompiled:
+    if: github.event.pull_request.draft != true
     timeout-minutes: 30
     needs: build_precompiled
     strategy:
@@ -343,6 +346,7 @@ jobs:
         run: bin/verify_kafka_warnings
 
   glibc_floor:
+    if: github.event.pull_request.draft != true
     timeout-minutes: 15
     needs: build_precompiled
     # Loads the precompiled library on the oldest glibc we support (2.34) and on other common
@@ -378,7 +382,7 @@ jobs:
   ci-success:
     name: CI Linux Ubuntu aarch64 GNU Success
     runs-on: ubuntu-latest
-    if: always()
+    if: (always()) && github.event.pull_request.draft != true
     needs:
       - changes
       - specs_install

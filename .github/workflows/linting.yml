@@ -16,6 +16,7 @@ concurrency:
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [ master ]
   push:
     branches: [ master ]
@@ -31,6 +32,7 @@ jobs:
   # Docs-only pull requests skip the jobs below; the Success job still reports success,
   # so the required check does not stay pending
   changes:
+    if: github.event.pull_request.draft != true
     uses: ./.github/workflows/ci_changes.yml
     # actions: read lets it find the last green run of this workflow
     permissions:
@@ -40,7 +42,7 @@ jobs:
   rubocop:
     name: RuboCop (StandardRB)
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: (needs.changes.outputs.code == 'true') && github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     env:
       BUNDLE_GEMFILE: Gemfile.lint
@@ -59,7 +61,7 @@ jobs:
   yard_lint:
     name: YARD Documentation Lint
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: (needs.changes.outputs.code == 'true') && github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     env:
       BUNDLE_GEMFILE: Gemfile.lint
@@ -78,7 +80,7 @@ jobs:
   lostconf:
     name: Config Files Lint
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: (needs.changes.outputs.code == 'true') && github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -100,7 +102,7 @@ jobs:
   ci-success:
     name: Linting Success
     runs-on: ubuntu-latest
-    if: always()
+    if: (always()) && github.event.pull_request.draft != true
     needs:
       - changes
       - rubocop

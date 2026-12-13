@@ -6,6 +6,7 @@ concurrency:
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [ master ]
   schedule:
     - cron: '0 1 * * *'
@@ -23,6 +24,7 @@ jobs:
   # Docs-only pull requests skip the jobs below; the Success job still reports success,
   # so the required check does not stay pending
   changes:
+    if: github.event.pull_request.draft != true
     uses: ./.github/workflows/ci_changes.yml
     # actions: read lets it find the last green run of this workflow
     permissions:
@@ -32,7 +34,7 @@ jobs:
   specs_install:
     timeout-minutes: 60
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: (needs.changes.outputs.code == 'true') && github.event.pull_request.draft != true
     strategy:
       fail-fast: false
       matrix:
@@ -158,7 +160,7 @@ jobs:
   build_precompiled:
     timeout-minutes: 60
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: (needs.changes.outputs.code == 'true') && github.event.pull_request.draft != true
     runs-on: macos-26
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -186,6 +188,7 @@ jobs:
           retention-days: 1
 
   specs_precompiled:
+    if: github.event.pull_request.draft != true
     timeout-minutes: 60
     needs: build_precompiled
     strategy:
@@ -316,7 +319,7 @@ jobs:
   ci-success:
     name: CI macOS ARM64 Success
     runs-on: ubuntu-latest
-    if: always()
+    if: (always()) && github.event.pull_request.draft != true
     needs:
       - changes
       - specs_install

@@ -1,14 +1,15 @@
 # frozen_string_literal: true
 
-# This integration test verifies that a client garbage collected inside a signal trap handler
-# destroys its native client, so the process exits normally instead of segfaulting at exit.
+# This integration test verifies that a client releases its native client when it is garbage
+# collected or closed inside a signal trap handler, so the process exits normally instead of
+# segfaulting at exit.
 #
 # A trap handler that runs the GC collects the client, and MRI then runs the client's Ruby
 # finalizer with the trap handler still on the stack. MRI refuses every mutex and condition
 # variable in that context, so a teardown that takes one cannot run there: without care the
 # native client stays open with its threads running and the process segfaults at exit.
 #
-# Scenarios, each in its own forked child, which collects one client in a trap handler:
+# Scenarios, each in its own forked child, which collects or closes one client in a trap handler:
 # - admin and consumer with nothing in flight: the native client is destroyed
 # - admin and consumer with a request in flight: the operation handle fails with `destroy`, so a
 #   waiting thread does not wait for its whole timeout
@@ -16,9 +17,10 @@
 #   destroyed too; `Admin#close` raises `ThreadError` there - the handle bookkeeping needs a
 #   mutex - after starting the release, which still runs
 #
-# The client is created in a thread that ends, so no live thread stack refers to it once the holder
-# is cleared: Ruby's GC scans thread stacks conservatively. A producer cannot be a scenario: its
-# opaque refers back to it, so it stays reachable while its native client lives.
+# A collected client is created in a thread that ends, so no live thread stack refers to it once
+# the holder is cleared: Ruby's GC scans thread stacks conservatively. A producer cannot be a
+# collected scenario: its opaque refers back to it, so it stays reachable while its native client
+# lives.
 #
 # JRuby runs each trap handler in its own thread, so a finalizer there never runs in a trap
 # context: the scenarios are MRI only.
@@ -161,9 +163,6 @@ unless defined?(JRUBY_VERSION)
     assert_equal(0, $?.exitstatus, "#{scenario}: child exit status (signal #{$?.termsig})")
   end
 
-  # A `close` called directly inside a trap handler must release the native client the same way.
-  # The admin's handle bookkeeping cannot run there, so `Admin#close` raises `ThreadError` after
-  # starting the release; the release still runs and the client is destroyed.
   DIRECT_CLOSE_SCENARIOS = {
     producer: [
       -> { Rdkafka::Config.new(BOOTSTRAP).producer },

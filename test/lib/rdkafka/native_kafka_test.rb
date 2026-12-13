@@ -651,8 +651,8 @@ describe Rdkafka::NativeKafka, "#with_inner when a signal trap handler raises" d
   end
 end
 
-# Separate describe block for the trap-context helpers: the block above stubs `Thread.new`, and
-# `.outside_trap` needs a real thread
+# Separate describe block for the trap-context helpers: `.outside_trap` needs a real thread, and
+# the main describe block stubs `Thread.new`
 describe Rdkafka::NativeKafka, ".outside_trap and .trap_context?" do
   before { skip "JRuby trap handlers do not run in a trap context" if defined?(JRUBY_VERSION) }
 

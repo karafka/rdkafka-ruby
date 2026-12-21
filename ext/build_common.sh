@@ -18,7 +18,7 @@ readonly OPENSSL_VERSION="3.5.10"
 readonly CYRUS_SASL_VERSION="2.1.28"
 readonly ZLIB_VERSION="1.4"
 readonly ZSTD_VERSION="1.6.0"
-readonly KRB5_VERSION="1.22.3"
+readonly KRB5_VERSION="1.22.5"
 readonly LIBRDKAFKA_VERSION="2.16.0"
 
 # SHA256 checksums for supply chain security
@@ -28,7 +28,7 @@ declare -A CHECKSUMS=(
     ["cyrus-sasl-${CYRUS_SASL_VERSION}.tar.gz"]="7ccfc6abd01ed67c1a0924b353e526f1b766b21f42d4562ee635a8ebfc5bb38c"
     ["zlib-${ZLIB_VERSION}.tar.gz"]="02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584"
     ["zstd-${ZSTD_VERSION}.tar.gz"]="2ba599ae2a257976278e7e71e998433a387bfd18aa7b78678229fd5d84f5e9b8"
-    ["krb5-${KRB5_VERSION}.tar.gz"]="fe90af8441ad9fa9b064b8e53077cefb782a96f8a68276b031dc54af1789ff0b"
+    ["krb5-${KRB5_VERSION}.tar.gz"]="b46a99a5e56ea8f027e9315dd0a149f37b72257d56c61d415d6293d43674f43d"
     ["librdkafka-${LIBRDKAFKA_VERSION}.tar.gz"]="e6b61de61d3282879a88e4ee3d9f634a8b05bf78a9198dfc25c4820c0c9ed231"
 )
 

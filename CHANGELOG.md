@@ -9,7 +9,7 @@
 - **[Feature]** Add `#source` and `#source_name` to `describe_configs` config entries and their synonyms, telling a value set on the topic from one inherited from the broker or a built-in default.
 - [Enhancement] Bump librdkafka to `2.16.0` for OpenSSL and libcurl security fixes. Admin requests in flight on a decommissioned broker now fail with a retryable transport error.
 - [Enhancement] Bump the bundled zlib to `1.4`.
-- [Enhancement] Bump the bundled MIT Kerberos (krb5) to `1.22.3` for security fixes.
+- [Enhancement] Bump the bundled MIT Kerberos (krb5) to `1.22.5` for security fixes.
 - [Enhancement] Bump the bundled zstd to `1.6.0` for a security fix (CVE-2026-124851).
 - [Enhancement] Bump the bundled OpenSSL to `3.5.10` (LTS) for its security fixes.
 - [Enhancement] Build the bundled zlib with `-O2` in the glibc precompiled gems for faster gzip compression and decompression.

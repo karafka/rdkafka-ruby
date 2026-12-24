@@ -20,6 +20,7 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Build precompiled librdkafka.so in Alpine ARM64 container
@@ -54,7 +55,7 @@ jobs:
     needs: build
     environment: deployment
     permissions:
-      contents: write
+      contents: read
       id-token: write
     steps:
       - name: Disable needrestart
@@ -62,6 +63,7 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Download precompiled library
@@ -83,4 +85,4 @@ jobs:
 
       # Unlike rubygems/release-gem, this action does not push when signing fails
       - name: Sign and push the gem (with Sigstore attestation)
-        uses: karafka/misc/.github/actions/gem-push@0fae3bd661f8f240f5b12039eb844ad52940a4fb # master
+        uses: karafka/misc/.github/actions/gem-push@0fae3bd661f8f240f5b12039eb844ad52940a4fb

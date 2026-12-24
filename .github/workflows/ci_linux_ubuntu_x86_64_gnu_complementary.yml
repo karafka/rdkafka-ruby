@@ -123,10 +123,15 @@ jobs:
           done
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
       - name: Configure git safe directory
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Cache build-tmp directory
+        # Not a publishing workflow: this cache only speeds up rebuilds of the
+        # bundled C libraries for the integration specs run here; the built
+        # library is consumed by the spec jobs of the same run (1-day artifacts).
+        # zizmor: ignore[cache-poisoning]
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ext/build-tmp
@@ -171,6 +176,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
       - name: Remove Gemfile.lock for Ruby preview
         if: contains(matrix.ruby, 'preview')
@@ -255,6 +261,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
       - name: Remove Gemfile.lock for Ruby preview
         if: contains(matrix.ruby, 'preview')

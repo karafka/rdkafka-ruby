@@ -494,6 +494,53 @@ describe Rdkafka::NativeKafka, "#with_inner when the calling thread is interrupt
   end
 end
 
+# Separate describe block with real threads and no TracePoint, so it also runs on JRuby, which cannot
+# stop a blocking native call and delivers the kill only after the call returns
+describe Rdkafka::NativeKafka, "#with_inner when the calling thread is killed in a blocking native call" do
+  let(:opaque) { Rdkafka::Opaque.new }
+  let(:client) { described_class.new(new_native_client, run_polling_thread: false, opaque: opaque) }
+  let(:entered) { Queue.new }
+  let(:libc) do
+    Module.new do
+      extend FFI::Library
+
+      ffi_lib FFI::Library::LIBC
+      attach_function :usleep, [:uint], :int, blocking: true
+    end
+  end
+
+  # `let` is not thread-safe: build these before the workers share them
+  before do
+    client
+    entered
+    libc
+  end
+
+  after { client.close unless client.closed? }
+
+  it "lets close finish" do
+    workers = Array.new(20) do
+      Thread.new do
+        client.with_inner do
+          entered << true
+          libc.usleep(500_000)
+        end
+      end
+    end
+
+    workers.size.times { assert_same(true, entered.pop(timeout: 5)) }
+    # `entered` is filled just before the native call starts
+    sleep(0.1)
+
+    workers.each(&:kill)
+    workers.each(&:join)
+
+    closer = Thread.new { client.close }
+
+    refute_nil(closer.join(10))
+  end
+end
+
 # Separate describe block: trap handlers run only on the main thread, so the example itself calls
 # `#with_inner` and a TracePoint sends the signal at an exact point of it
 describe Rdkafka::NativeKafka, "#with_inner when a signal trap handler raises" do

@@ -279,8 +279,8 @@ module Rdkafka
     # Sets the committed offsets of a consumer group from outside the group.
     #
     # Kafka requires the group to be empty (no active members) for this to be accepted; when it
-    # is not, the broker rejects the request and the handle raises rather than reporting success:
-    # with `unknown_member_id` on current brokers, `group_not_empty` on older ones.
+    # is not, the broker rejects the request and the handle raises with `unknown_member_id` rather
+    # than reporting success.
     #
     # @param group_id [String] the group whose offsets we want to set
     # @param topic_partition_list [TopicPartitionList] partitions with the offsets to commit

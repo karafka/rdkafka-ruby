@@ -47,7 +47,7 @@
 - [Fix] Stop `close` from hanging when a callback on the polling thread (a delivery report, the oauthbearer token refresh) uses the client while `close` runs. Ported from karafka-rdkafka (#625).
 - [Fix] Raise `Rdkafka::RdkafkaError` (`topic_exception`) from `#metadata`, `Producer#partition_count` and `Consumer#seek_by` for a topic name longer than 512 characters instead of crashing the process with a segmentation fault. Ported from karafka-rdkafka (#659).
 - [Fix] Keep duplicate broker names in statistics from crashing the client, and log an exception raised from the statistics callback instead of killing the producer polling thread or raising it from the consumer poll methods. Ported from karafka-rdkafka (#664).
-- [Fix] Stop `Admin#delete_records` and `#list_offsets` (admin and consumer) from leaking native memory when a topic name or partition of a wrong type raises `TypeError`, and `#list_offsets` when `isolation_level` is not a valid level.
+- [Fix] Stop `Admin#delete_records` and `#list_offsets` (admin and consumer) from leaking native memory when they raise on an invalid topic name, partition or offset, and `#list_offsets` when librdkafka rejects the `isolation_level`.
 
 ## 0.31.0 (2026-10-09)
 - **[EOL]** Drop Ruby 3.2 support; require Ruby 3.3+.

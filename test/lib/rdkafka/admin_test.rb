@@ -895,6 +895,16 @@ describe Rdkafka::Admin do
     end
   end
 
+  # Each raises while the native list is being filled, after a valid first entry. 2**70 does not fit
+  # any native integer: JRuby truncates a smaller out of range partition instead of raising.
+  rejected_specs = {
+    "a Symbol topic" => [TypeError, { "topic" => [{ partition: 0, offset: 1 }], :topic => [{ partition: 1, offset: 2 }] }],
+    "a topic with a NUL byte" => [ArgumentError, { "topic" => [{ partition: 0, offset: 1 }], "to\0pic" => [{ partition: 1, offset: 2 }] }],
+    "a nil partition" => [TypeError, { "topic" => [{ partition: 0, offset: 1 }, { partition: nil, offset: 2 }] }],
+    "a too large partition" => [RangeError, { "topic" => [{ partition: 0, offset: 1 }, { partition: 2**70, offset: 2 }] }],
+    "a too large offset" => [RangeError, { "topic" => [{ partition: 0, offset: 1 }, { partition: 1, offset: 2**70 }] }]
+  }
+
   describe "#list_offsets" do
     context "when an offset specification is invalid" do
       it "raises ArgumentError before allocating the native list" do
@@ -913,12 +923,9 @@ describe Rdkafka::Admin do
       end
     end
 
-    {
-      "a Symbol topic" => { "topic" => [{ partition: 0, offset: 1 }], :topic => [{ partition: 1, offset: 2 }] },
-      "a nil partition" => { "topic" => [{ partition: 0, offset: 1 }, { partition: nil, offset: 2 }] }
-    }.each do |description, spec|
+    rejected_specs.each do |description, (error_class, spec)|
       context "when called with #{description}" do
-        it "raises TypeError and destroys the native list" do
+        it "raises #{error_class} and destroys the native list" do
           # Keep a handle on the real destroy so the native list can still be released once the
           # stubbed call has been verified
           real_destroy = Rdkafka::Bindings.method(:rd_kafka_topic_partition_list_destroy)
@@ -929,7 +936,7 @@ describe Rdkafka::Admin do
             .expects(:rd_kafka_topic_partition_list_destroy)
             .with { |tpl| tpl.address == created.address }
 
-          assert_raises(TypeError) { admin.list_offsets(spec) }
+          assert_raises(error_class) { admin.list_offsets(spec) }
         ensure
           real_destroy&.call(created) if created
         end
@@ -1647,7 +1654,7 @@ describe Rdkafka::Admin do
           ex = assert_raises(Rdkafka::RdkafkaError) do
             admin.alter_consumer_group_offsets(group_name, tpl).wait(max_wait_timeout_ms: 60_000)
           end
-          assert_match(/group_not_empty|unknown_member_id|not_coordinator/, ex.message)
+          assert_equal(:unknown_member_id, ex.code)
         end
       end
     end
@@ -2076,12 +2083,9 @@ describe Rdkafka::Admin do
       assert_equal(5, high)
     end
 
-    {
-      "a Symbol topic" => { "topic" => [{ partition: 0, offset: 1 }], :topic => [{ partition: 1, offset: 2 }] },
-      "a nil partition" => { "topic" => [{ partition: 0, offset: 1 }, { partition: nil, offset: 2 }] }
-    }.each do |description, spec|
+    rejected_specs.each do |description, (error_class, spec)|
       context "when called with #{description}" do
-        it "raises TypeError and destroys the native list" do
+        it "raises #{error_class} and destroys the native list" do
           # Keep a handle on the real destroy so the native list can still be released once the
           # stubbed call has been verified
           real_destroy = Rdkafka::Bindings.method(:rd_kafka_topic_partition_list_destroy)
@@ -2092,7 +2096,7 @@ describe Rdkafka::Admin do
             .expects(:rd_kafka_topic_partition_list_destroy)
             .with { |tpl| tpl.address == created.address }
 
-          assert_raises(TypeError) { admin.delete_records(spec) }
+          assert_raises(error_class) { admin.delete_records(spec) }
         ensure
           real_destroy&.call(created) if created
         end

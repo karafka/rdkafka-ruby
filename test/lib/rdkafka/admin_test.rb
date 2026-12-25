@@ -895,6 +895,16 @@ describe Rdkafka::Admin do
     end
   end
 
+  # Each raises while the native list is being filled, after a valid first entry. 2**70 does not fit
+  # any native integer: JRuby truncates a smaller out of range partition instead of raising.
+  rejected_specs = {
+    "a Symbol topic" => [TypeError, { "topic" => [{ partition: 0, offset: 1 }], :topic => [{ partition: 1, offset: 2 }] }],
+    "a topic with a NUL byte" => [ArgumentError, { "topic" => [{ partition: 0, offset: 1 }], "to\0pic" => [{ partition: 1, offset: 2 }] }],
+    "a nil partition" => [TypeError, { "topic" => [{ partition: 0, offset: 1 }, { partition: nil, offset: 2 }] }],
+    "a too large partition" => [RangeError, { "topic" => [{ partition: 0, offset: 1 }, { partition: 2**70, offset: 2 }] }],
+    "a too large offset" => [RangeError, { "topic" => [{ partition: 0, offset: 1 }, { partition: 1, offset: 2**70 }] }]
+  }
+
   describe "#list_offsets" do
     context "when an offset specification is invalid" do
       it "raises ArgumentError before allocating the native list" do
@@ -910,6 +920,53 @@ describe Rdkafka::Admin do
         assert_raises(KeyError) do
           admin.list_offsets({ "t" => [{ offset: :earliest }] })
         end
+      end
+    end
+
+    rejected_specs.each do |description, (error_class, spec)|
+      context "when called with #{description}" do
+        it "raises #{error_class} and destroys the native list" do
+          # Keep a handle on the real destroy so the native list can still be released once the
+          # stubbed call has been verified
+          real_destroy = Rdkafka::Bindings.method(:rd_kafka_topic_partition_list_destroy)
+          created = Rdkafka::Bindings.rd_kafka_topic_partition_list_new(2)
+
+          Rdkafka::Bindings.stubs(:rd_kafka_topic_partition_list_new).returns(created)
+          Rdkafka::Bindings
+            .expects(:rd_kafka_topic_partition_list_destroy)
+            .with { |tpl| tpl.address == created.address }
+
+          assert_raises(error_class) { admin.list_offsets(spec) }
+        ensure
+          real_destroy&.call(created) if created
+        end
+      end
+    end
+
+    context "when the isolation level is invalid" do
+      it "destroys the native error" do
+        real_destroy = Rdkafka::Bindings.method(:rd_kafka_error_destroy)
+        destroyed = []
+
+        Rdkafka::Bindings.stubs(:rd_kafka_error_destroy).with { |error_ptr| destroyed << error_ptr }
+
+        admin.list_offsets({ "topic" => [{ partition: 0, offset: :latest }] }, isolation_level: 7)
+
+        assert_equal(1, destroyed.size)
+        refute_predicate(destroyed.first, :null?)
+      ensure
+        destroyed&.each { |error_ptr| real_destroy.call(error_ptr) }
+      end
+    end
+
+    context "when the isolation level is valid" do
+      it "has no native error to destroy" do
+        Rdkafka::Bindings.expects(:rd_kafka_error_destroy).never
+
+        admin.list_offsets(
+          { "topic" => [{ partition: 0, offset: :latest }] },
+          isolation_level: Rdkafka::Bindings::RD_KAFKA_ISOLATION_LEVEL_READ_COMMITTED
+        )
       end
     end
 
@@ -1597,7 +1654,7 @@ describe Rdkafka::Admin do
           ex = assert_raises(Rdkafka::RdkafkaError) do
             admin.alter_consumer_group_offsets(group_name, tpl).wait(max_wait_timeout_ms: 60_000)
           end
-          assert_match(/group_not_empty|unknown_member_id|not_coordinator/, ex.message)
+          assert_equal(:unknown_member_id, ex.code)
         end
       end
     end
@@ -2024,6 +2081,26 @@ describe Rdkafka::Admin do
 
       assert_equal(5, low)
       assert_equal(5, high)
+    end
+
+    rejected_specs.each do |description, (error_class, spec)|
+      context "when called with #{description}" do
+        it "raises #{error_class} and destroys the native list" do
+          # Keep a handle on the real destroy so the native list can still be released once the
+          # stubbed call has been verified
+          real_destroy = Rdkafka::Bindings.method(:rd_kafka_topic_partition_list_destroy)
+          created = Rdkafka::Bindings.rd_kafka_topic_partition_list_new(2)
+
+          Rdkafka::Bindings.stubs(:rd_kafka_topic_partition_list_new).returns(created)
+          Rdkafka::Bindings
+            .expects(:rd_kafka_topic_partition_list_destroy)
+            .with { |tpl| tpl.address == created.address }
+
+          assert_raises(error_class) { admin.delete_records(spec) }
+        ensure
+          real_destroy&.call(created) if created
+        end
+      end
     end
 
     context "when admin is closed" do

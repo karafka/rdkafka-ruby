@@ -38,30 +38,36 @@ describe Rdkafka::Config do
 
     unless RUBY_PLATFORM == "java"
       it "expect to start new logger thread after fork and work" do
+        # The parent's logger thread dies in the child: start it here so the child always
+        # exercises restarting a dead thread, whatever test ran before
+        described_class.ensure_log_thread
         reader, writer = IO.pipe
 
         pid = fork do
-          $stdout.reopen(writer)
-          described_class.logger = Logger.new($stdout)
           reader.close
+          log = StringIO.new
+          described_class.logger = Logger.new(log)
+          # Drop whatever the parent had queued so only the child's own librdkafka logs count
+          described_class.log_queue.clear
           producer = rdkafka_producer_config(debug: "all").producer
           producer.close
-          # Let the log thread write out what librdkafka logged instead of guessing a sleep:
-          # a loaded runner can need well over a second for it
+          # Bounded wait for the restarted logger thread to write a line: a loaded runner can
+          # need well over a second for the first one
           deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 30
-          until described_class.log_queue.empty? || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+          until log.string != "" || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
             sleep(0.05)
           end
-          # The log thread may still be writing the last message it took off the queue
-          sleep(0.2)
+          writer.write(log.string)
           writer.close
+          exit!(0)
         end
 
         writer.close
-        Process.wait(pid)
         output = reader.read
+        _, status = Process.waitpid2(pid)
 
-        assert_operator(output.split("\n").size, :>=, 20)
+        assert_predicate(status, :success?)
+        assert_includes(output, "rdkafka:", "the logger thread wrote no librdkafka log in the child")
       end
     end
   end

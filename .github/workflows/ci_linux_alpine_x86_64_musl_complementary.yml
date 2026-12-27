@@ -115,13 +115,13 @@ jobs:
       matrix:
         include:
           - ruby: '4.1'
-            alpine_version: '3.24'
+            alpine_version: '3.25'
           - ruby: '4.0'
-            alpine_version: '3.24'
+            alpine_version: '3.25'
           - ruby: '3.4'
-            alpine_version: '3.24'
+            alpine_version: '3.25'
           - ruby: '3.4'
-            alpine_version: '3.24'
+            alpine_version: '3.25'
           - ruby: '3.4'
             alpine_version: '3.22'
           - ruby: '3.3'

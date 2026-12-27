@@ -61,6 +61,9 @@ describe Rdkafka::Config do
             end
             writer.write(log.string)
             ok = true
+          rescue => e
+            # exit! ends the process before Ruby prints the exception: show it here
+            $stderr.puts(e.full_message)
           ensure
             writer.close
             # Never run the parent's Minitest at_exit hooks in the child, whatever happened

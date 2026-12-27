@@ -1260,9 +1260,11 @@ module Rdkafka
     # @param resources [Array<Hash>]  Array where elements are hashes with two keys:
     #   - `:resource_type` - numerical resource type based on Kafka API
     #   - `:resource_name` - string with resource name
+    #   Each `:resource_type` and `:resource_name` pair must be unique in the array.
     # @return [DescribeConfigsHandle] Describe config handle that can be used to wait for the
     #   result of fetching resources with their appropriate configs
     #
+    # @raise [RdkafkaError] When the same resource (type and name) is given more than once
     # @raise [RdkafkaError]
     #
     # @note Several resources can be requested at one go, but only one broker at a time
@@ -1275,6 +1277,20 @@ module Rdkafka
       # ConfigResources already built.
       parsed_resources = resources.map do |resource_details|
         [resource_details.fetch(:resource_type), resource_details.fetch(:resource_name)]
+      end
+
+      # librdkafka has no duplicate check in DescribeConfigs: a repeated (type, name) pair fails
+      # later with `bad_msg` (`conflict` for a broker). Reject it with `invalid_arg`, the code the
+      # sibling admin ops give for duplicates, before anything is allocated.
+      duplicate = parsed_resources.tally.find { |_, count| count > 1 }&.first
+
+      if duplicate
+        resource_type, resource_name = duplicate
+
+        raise Rdkafka::RdkafkaError.new(
+          Rdkafka::Bindings::RD_KAFKA_RESP_ERR__INVALID_ARG,
+          "Duplicate resource #{resource_name.inspect} (type #{resource_type})"
+        )
       end
 
       handle = DescribeConfigsHandle.new

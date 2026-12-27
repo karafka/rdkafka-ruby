@@ -512,6 +512,72 @@ describe Rdkafka::Admin do
       end
     end
 
+    context "when a resource is given more than once" do
+      it "raises invalid_arg from the call itself, without sending a request" do
+        registry = Rdkafka::Admin::DescribeConfigsHandle::REGISTRY
+        Rdkafka::Bindings.expects(:rd_kafka_queue_get_background).never
+
+        error = assert_raises(Rdkafka::RdkafkaError) do
+          admin.describe_configs(
+            [
+              { resource_type: Rdkafka::Bindings::RD_KAFKA_RESOURCE_TOPIC, resource_name: topic_name },
+              { resource_type: Rdkafka::Bindings::RD_KAFKA_RESOURCE_TOPIC, resource_name: topic_name }
+            ]
+          )
+        end
+
+        assert_equal(Rdkafka::Bindings::RD_KAFKA_RESP_ERR__INVALID_ARG, error.rdkafka_response)
+        assert_equal(:invalid_arg, error.code)
+        assert_match(topic_name, error.message)
+        assert_empty(registry)
+      end
+
+      it "names the first repeated resource when the duplicate is not adjacent" do
+        other_name = TestTopics.unique
+
+        error = assert_raises(Rdkafka::RdkafkaError) do
+          admin.describe_configs(
+            [
+              { resource_type: Rdkafka::Bindings::RD_KAFKA_RESOURCE_TOPIC, resource_name: topic_name },
+              { resource_type: Rdkafka::Bindings::RD_KAFKA_RESOURCE_TOPIC, resource_name: other_name },
+              { resource_type: Rdkafka::Bindings::RD_KAFKA_RESOURCE_TOPIC, resource_name: topic_name }
+            ]
+          )
+        end
+
+        assert_equal(Rdkafka::Bindings::RD_KAFKA_RESP_ERR__INVALID_ARG, error.rdkafka_response)
+        assert_match(topic_name, error.message)
+        refute_match(other_name, error.message)
+      end
+
+      it "raises invalid_arg for a duplicated broker resource" do
+        error = assert_raises(Rdkafka::RdkafkaError) do
+          admin.describe_configs(
+            [
+              { resource_type: Rdkafka::Bindings::RD_KAFKA_RESOURCE_BROKER, resource_name: "1" },
+              { resource_type: Rdkafka::Bindings::RD_KAFKA_RESOURCE_BROKER, resource_name: "1" }
+            ]
+          )
+        end
+
+        assert_equal(Rdkafka::Bindings::RD_KAFKA_RESP_ERR__INVALID_ARG, error.rdkafka_response)
+      end
+
+      it "lets the same name through when the resource types differ" do
+        handle = admin.describe_configs(
+          [
+            { resource_type: Rdkafka::Bindings::RD_KAFKA_RESOURCE_TOPIC, resource_name: "1" },
+            { resource_type: Rdkafka::Bindings::RD_KAFKA_RESOURCE_BROKER, resource_name: "1" }
+          ]
+        )
+
+        # Topic "1" does not exist and auto-creation is off, so the request goes out and the broker
+        # answers with unknown_topic_or_part: the pair check let the mixed request through.
+        error = assert_raises(Rdkafka::RdkafkaError) { handle.wait }
+        assert_equal(:unknown_topic_or_part, error.code)
+      end
+    end
+
     context "when building the native resources raises after allocation" do
       it "frees the queue and AdminOptions and removes the handle instead of leaking them" do
         registry = Rdkafka::Admin::DescribeConfigsHandle::REGISTRY

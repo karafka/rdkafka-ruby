@@ -2,6 +2,7 @@
 
 ## 0.32.0 (Unreleased)
 - **[Breaking]** Return one shared frozen empty array from `Consumer#poll_batch` and `#poll_batch_nb` when no messages arrive, so an empty poll allocates nothing. Code that mutates an empty result now raises `FrozenError`. Ported from karafka-rdkafka (#644).
+- **[Breaking]** `Admin#describe_configs` raises `Rdkafka::RdkafkaError` (`invalid_arg`) from the call itself when a resource (same type and name) is given more than once, so a duplicate request fails before it reaches the broker.
 - **[Feature]** Add `Config#consumer_offset_commit_listener`: its `#on_offsets_committed(error, list)` gets the result of every offset commit when the consumer polls or closes, so an async commit that the broker rejects reaches Ruby instead of only a `COMMITFAIL` log line.
 - **[Feature]** Let the offset commit listener define `#on_offsets_commit_failed(error, list)`, called only for failed commits (not on success or `no_offset`). Ported from karafka-rdkafka (#590).
 - **[Feature]** Add `#on_offsets_commit_succeeded(list)` to the offset commit listener, called only for a successful commit, and `#offsets_commit_succeeded_listened?` to skip it per commit. For `commit(nil)` the list has every assigned partition (nil offset where nothing was committed). Ported from karafka-rdkafka (#666).

@@ -194,6 +194,10 @@ module Rdkafka
     #   method returns.
     # @note This method is thread-safe as it uses @native_kafka.with_inner synchronization
     # @note Do NOT use this if `consumer_poll_set` was set to `true`
+    # @note Do not wrap this loop in `Timeout.timeout` and do not interrupt the calling thread
+    #   with `Thread#raise`: the interrupt cannot end a native poll early - it is delivered
+    #   inside a callback served during the call, or only as the call returns. Return `:stop`
+    #   from the block to bound the loop instead.
     def events_poll_nb_each
       closed_consumer_check(__method__)
 
@@ -239,6 +243,12 @@ module Rdkafka
     #   Other operations on the same client run concurrently. `close` waits until this
     #   method returns.
     # @note Timeout/max_messages logic should be implemented by the caller
+    # @note Do not wrap this loop in `Timeout.timeout` and do not interrupt the polling thread
+    #   with `Thread#raise`: the interrupt cannot end a native poll early - it is raised only
+    #   once a poll returns, or is lost inside a callback served during it. Raised before the
+    #   message pointer is stored, it can lose the message and leave it never destroyed, and
+    #   `#close` can then wait for it forever. Return `:stop` from the block to bound the loop
+    #   instead.
     def poll_nb_each
       closed_consumer_check(__method__)
 
@@ -840,10 +850,10 @@ module Rdkafka
     # @return [Message, nil] A message or nil if there was no new message within the timeout
     # @raise [RdkafkaError] When polling fails
     # @note Do not wrap this call in `Timeout.timeout` and do not interrupt the polling thread
-    #   with `Thread#raise`: the interrupt cannot end the native poll early - it is raised as the
-    #   call returns, before the message is stored. The message can then be lost and never
-    #   destroyed, and `#close` can wait for it forever. Use `timeout_ms` to bound the wait
-    #   instead.
+    #   with `Thread#raise`: the interrupt cannot end the native poll early - it is raised only
+    #   once the call returns, or is lost inside a callback served during it. Raised before the
+    #   message is stored, it can lose the message and leave it never destroyed, and `#close`
+    #   can then wait for it forever. Use `timeout_ms` to bound the wait instead.
     def poll(timeout_ms)
       closed_consumer_check(__method__)
 
@@ -885,10 +895,10 @@ module Rdkafka
     #     process(msg)
     #   end
     # @note Do not wrap this call in `Timeout.timeout` and do not interrupt the polling thread
-    #   with `Thread#raise`: the interrupt cannot end the native poll early - it is raised as the
-    #   call returns, before the message is stored. The message can then be lost and never
-    #   destroyed, and `#close` can wait for it forever. Use `timeout_ms` to bound the wait
-    #   instead.
+    #   with `Thread#raise`: the interrupt cannot end the native poll early - it is raised only
+    #   once the call returns, or is lost inside a callback served during it. Raised before the
+    #   message is stored, it can lose the message and leave it never destroyed, and `#close`
+    #   can then wait for it forever. Use `timeout_ms` to bound the wait instead.
     def poll_nb(timeout_ms = 0)
       closed_consumer_check(__method__)
 
@@ -986,10 +996,10 @@ module Rdkafka
     #   or a frozen empty array when there are none
     # @raise [ClosedConsumerError] When called on a closed consumer
     # @note Do not wrap this call in `Timeout.timeout` and do not interrupt the polling thread
-    #   with `Thread#raise`: the interrupt cannot end the native call early - it is raised as the
-    #   call returns, before the batch is stored. Its messages can then be lost and never
-    #   destroyed, and `#close` can wait for them forever. Use `timeout_ms` to bound the wait
-    #   instead.
+    #   with `Thread#raise`: the interrupt cannot end the native call early - it is raised only
+    #   once the call returns, or is lost inside a callback served during it. Raised before the
+    #   batch is stored, it can lose its messages and leave them never destroyed, and `#close`
+    #   can then wait for them forever. Use `timeout_ms` to bound the wait instead.
     def poll_batch(timeout_ms, max_items: 100)
       closed_consumer_check(__method__)
 
@@ -1067,10 +1077,10 @@ module Rdkafka
     # @note Since the GVL is not released, a non-zero timeout_ms will block all Ruby
     #   threads/fibers for the duration. Use {#poll_batch} if you need a blocking wait.
     # @note Do not wrap this call in `Timeout.timeout` and do not interrupt the polling thread
-    #   with `Thread#raise`: the interrupt cannot end the native call early - it is raised as the
-    #   call returns, before the batch is stored. Its messages can then be lost and never
-    #   destroyed, and `#close` can wait for them forever. Use `timeout_ms` to bound the wait
-    #   instead.
+    #   with `Thread#raise`: the interrupt cannot end the native call early - it is raised only
+    #   once the call returns, or is lost inside a callback served during it. Raised before the
+    #   batch is stored, it can lose its messages and leave them never destroyed, and `#close`
+    #   can then wait for them forever. Use `timeout_ms` to bound the wait instead.
     #
     # Error events are returned inline as {RdkafkaError} objects; see {#poll_batch} for details.
     def poll_batch_nb(timeout_ms = 0, max_items: 100)

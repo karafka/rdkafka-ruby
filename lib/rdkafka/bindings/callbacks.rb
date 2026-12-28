@@ -67,7 +67,8 @@ module Rdkafka
       # crashes the process, or from a caller's thread that serves the handle's queue (`start`,
       # the poll methods, `events_poll_nb_each` without a polling thread, `flush`, `close`):
       # FFI rescues an exception escaping a callback and re-raises it in the serving thread
-      # after the native call returns.
+      # after the native call returns - but each later callback served during the same call
+      # clears the stored exception, so it can be lost without ever reaching the caller.
       Rdkafka::Config.logger.error("Unhandled exception: #{err.class} - #{err.message}")
 
       RD_KAFKA_RESP_ERR_NO_ERROR

@@ -141,6 +141,10 @@ module Rdkafka
     #   Other operations on the same client run concurrently. `close` waits until this
     #   method returns.
     # @note This method is thread-safe as it uses @native_kafka.with_inner synchronization
+    # @note Do not wrap this loop in `Timeout.timeout` and do not interrupt the calling thread
+    #   with `Thread#raise`: the interrupt cannot end a native poll early - it is delivered
+    #   inside a callback served during the call, or only as the call returns. Return `:stop`
+    #   from the block to bound the loop instead.
     def events_poll_nb_each
       closed_admin_check(__method__)
 

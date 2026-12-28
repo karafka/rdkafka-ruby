@@ -839,6 +839,11 @@ module Rdkafka
     # @param timeout_ms [Integer] Timeout of this poll
     # @return [Message, nil] A message or nil if there was no new message within the timeout
     # @raise [RdkafkaError] When polling fails
+    # @note Do not wrap this call in `Timeout.timeout` and do not interrupt the polling thread
+    #   with `Thread#raise`: the interrupt cannot end the native poll early - it is raised as the
+    #   call returns, before the message is stored. The message can then be lost and never
+    #   destroyed, and `#close` can wait for it forever. Use `timeout_ms` to bound the wait
+    #   instead.
     def poll(timeout_ms)
       closed_consumer_check(__method__)
 
@@ -879,6 +884,11 @@ module Rdkafka
     #   while msg = consumer.poll_nb
     #     process(msg)
     #   end
+    # @note Do not wrap this call in `Timeout.timeout` and do not interrupt the polling thread
+    #   with `Thread#raise`: the interrupt cannot end the native poll early - it is raised as the
+    #   call returns, before the message is stored. The message can then be lost and never
+    #   destroyed, and `#close` can wait for it forever. Use `timeout_ms` to bound the wait
+    #   instead.
     def poll_nb(timeout_ms = 0)
       closed_consumer_check(__method__)
 
@@ -925,6 +935,10 @@ module Rdkafka
     # @note This method technically should be called `#poll` and the current `#poll` should be
     #   called `#consumer_poll` though we keep the current naming convention to make it backward
     #   compatible.
+    # @note Do not wrap this call in `Timeout.timeout` and do not interrupt the calling thread
+    #   with `Thread#raise`: the interrupt cannot end the native call early - it is delivered
+    #   inside a callback served during the call, or only as the call returns. Use `timeout_ms`
+    #   to bound the wait instead.
     def events_poll(timeout_ms = Defaults::CONSUMER_EVENTS_POLL_TIMEOUT_MS)
       @native_kafka.with_inner do |inner|
         Rdkafka::Bindings.rd_kafka_poll(inner, timeout_ms)
@@ -941,6 +955,10 @@ module Rdkafka
     # @return [Integer] the number of events served
     #
     # @see #events_poll for more details on when to use this method
+    # @note Do not wrap this call in `Timeout.timeout` and do not interrupt the calling thread
+    #   with `Thread#raise`: the interrupt cannot end the native call early - it is delivered
+    #   inside a callback served during the call, or only as the call returns. Use `timeout_ms`
+    #   to bound the wait instead.
     def events_poll_nb(timeout_ms = 0)
       @native_kafka.with_inner do |inner|
         Rdkafka::Bindings.rd_kafka_poll_nb(inner, timeout_ms)
@@ -967,6 +985,11 @@ module Rdkafka
     # @return [Array<Message, RdkafkaError>] Batch of messages and/or error events in arrival order,
     #   or a frozen empty array when there are none
     # @raise [ClosedConsumerError] When called on a closed consumer
+    # @note Do not wrap this call in `Timeout.timeout` and do not interrupt the polling thread
+    #   with `Thread#raise`: the interrupt cannot end the native call early - it is raised as the
+    #   call returns, before the batch is stored. Its messages can then be lost and never
+    #   destroyed, and `#close` can wait for them forever. Use `timeout_ms` to bound the wait
+    #   instead.
     def poll_batch(timeout_ms, max_items: 100)
       closed_consumer_check(__method__)
 
@@ -1043,6 +1066,11 @@ module Rdkafka
     # @raise [ClosedConsumerError] When called on a closed consumer
     # @note Since the GVL is not released, a non-zero timeout_ms will block all Ruby
     #   threads/fibers for the duration. Use {#poll_batch} if you need a blocking wait.
+    # @note Do not wrap this call in `Timeout.timeout` and do not interrupt the polling thread
+    #   with `Thread#raise`: the interrupt cannot end the native call early - it is raised as the
+    #   call returns, before the batch is stored. Its messages can then be lost and never
+    #   destroyed, and `#close` can wait for them forever. Use `timeout_ms` to bound the wait
+    #   instead.
     #
     # Error events are returned inline as {RdkafkaError} objects; see {#poll_batch} for details.
     def poll_batch_nb(timeout_ms = 0, max_items: 100)

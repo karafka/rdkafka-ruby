@@ -230,6 +230,10 @@ module Rdkafka
     #   should be no other errors.
     #
     # @note For `timed_out` we do not raise an error to keep it backwards compatible
+    # @note Do not wrap this call in `Timeout.timeout` and do not interrupt the calling thread
+    #   with `Thread#raise`: the interrupt cannot end the native flush early - it is delivered
+    #   inside a callback served during the call, or as the call returns, discarding the flush
+    #   result. Use `timeout_ms` to bound the wait instead.
     def flush(timeout_ms = Defaults::PRODUCER_FLUSH_TIMEOUT_MS)
       closed_producer_check(__method__)
 

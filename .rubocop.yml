@@ -71,10 +71,11 @@ Security/Open:
 Style/GlobalVars:
   Enabled: false
 
-# The fork logger test prints the child's error before exit!; warn would run the
+# The fork tests print the child's error before exit!; warn would run the
 # Warning hook in test_helper.rb, which raises and loses the error
 Style/StderrPuts:
   Exclude:
+    - test/lib/rdkafka/clients_test.rb
     - test/lib/rdkafka/config_test.rb
 
 # ThreadSafety

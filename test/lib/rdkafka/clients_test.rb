@@ -65,16 +65,34 @@ describe Rdkafka::Clients do
 
       pid = fork do
         reader.close
-        child_client = described_class.register(client_class.new)
-        described_class.close_all
-        writer.write("#{parent_client.closed?.inspect}:#{child_client.closed?.inspect}")
-        writer.close
-        exit!(0)
+        ok = false
+        begin
+          child_client = described_class.register(client_class.new)
+          described_class.close_all
+          writer.write("#{parent_client.closed?.inspect}:#{child_client.closed?.inspect}")
+          ok = true
+        rescue => e
+          # exit! ends the process before Ruby prints the exception: show it here
+          $stderr.puts(e.full_message)
+        ensure
+          writer.close
+          # Never run the parent's Minitest at_exit hooks in the child, whatever happened
+          exit!(ok ? 0 : 1)
+        end
       end
 
       writer.close
-      result = reader.read
-      _, status = Process.waitpid2(pid)
+      begin
+        result = reader.read
+        _, status = Process.waitpid2(pid)
+      ensure
+        reader.close
+        # A hung child must not outlive the test: kill and reap it unless already reaped
+        if status.nil?
+          Process.kill(:KILL, pid)
+          Process.waitpid(pid)
+        end
+      end
 
       assert_predicate(status, :success?)
       assert_equal("false:true", result)

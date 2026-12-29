@@ -722,8 +722,12 @@ describe Rdkafka::Producer do
       reader.close
       # A hung child must not outlive the test: kill and reap it unless already reaped
       if status.nil?
-        Process.kill(:KILL, pid)
-        Process.waitpid(pid)
+        begin
+          Process.kill(:KILL, pid)
+          Process.waitpid(pid)
+        rescue Errno::ESRCH
+          # the timeout landed after waitpid2 reaped the child but before status was set
+        end
       end
     end
 
@@ -767,11 +771,12 @@ describe Rdkafka::Producer do
         producer.close
         ok = inherited_reports_closed && producer.closed?
       rescue Exception => e
-        # exit! ends the process before Ruby prints the exception: show it here
+        # caught here to set the exit code, so print it: Ruby does not print a caught exception
         $stderr.puts(e.full_message)
       ensure
-        # Never run the parent's Minitest at_exit hooks in the child, whatever happened
-        exit!(ok ? 0 : 1)
+        # exit, not exit!: the inherited handle's finalizer must run - it is the guard this test
+        # checks. Minitest's at_exit hook returns at once in a forked child, so this is no rerun
+        exit(ok ? 0 : 1)
       end
     end
 
@@ -780,8 +785,12 @@ describe Rdkafka::Producer do
     ensure
       # A hung child must not outlive the test: kill and reap it unless already reaped
       if status.nil?
-        Process.kill(:KILL, pid)
-        Process.waitpid(pid)
+        begin
+          Process.kill(:KILL, pid)
+          Process.waitpid(pid)
+        rescue Errno::ESRCH
+          # the timeout landed after waitpid2 reaped the child but before status was set
+        end
       end
     end
 

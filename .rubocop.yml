@@ -58,8 +58,8 @@ Lint/RescueException:
     - lib/rdkafka/producer.rb
     - lib/rdkafka/consumer/topic_partition_list.rb
     - lib/rdkafka/helpers/list_offsets.rb
-    # The fork tests print the child's error - including one that is not a StandardError -
-    # before exit!, which would otherwise end the child before Ruby prints it
+    # The fork tests rescue Exception to print the child's error - including one that is not a
+    # StandardError - so it is visible: Ruby does not print a caught exception
     - test/lib/rdkafka/admin_test.rb
     - test/lib/rdkafka/producer_test.rb
 
@@ -72,7 +72,7 @@ Security/Open:
 Style/GlobalVars:
   Enabled: false
 
-# The fork tests print the child's error before exit!; warn would run the
+# The fork tests print the child's error to $stderr; warn would run the
 # Warning hook in test_helper.rb, which raises and loses the error
 Style/StderrPuts:
   Exclude:

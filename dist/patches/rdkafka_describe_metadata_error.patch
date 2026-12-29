@@ -1,0 +1,33 @@
+# This patch is released under the 2-clause BSD license, same as librdkafka
+#
+# Needed by rdkafka_metadata_no_brokers.patch: DescribeTopics and DescribeCluster read their
+# responses with the same Metadata parser but returned no error when the parser rejected one, which
+# aborts the process.
+# Drop this patch once the bundled librdkafka returns that error itself.
+#
+--- librdkafka_2.16.0/src/rdkafka_admin.c
++++ librdkafka_2.16.0/src/rdkafka_admin.c
+@@ -9227,8 +9227,10 @@
+         rd_kafka_op_t *rko_result   = NULL;
+ 
+         err = rd_kafka_parse_Metadata_admin(rkb, reply, &topics, &mdi);
+-        if (err)
++        if (err) {
++                reply->rkbuf_err = err;
+                 goto err_parse;
++        }
+ 
+         rko_result = rd_kafka_admin_result_new(rko_req);
+         md         = &mdi->metadata;
+@@ -9538,8 +9540,10 @@
+         rd_kafka_op_t *rko_result = NULL;
+ 
+         err = rd_kafka_parse_Metadata_admin(rkb, reply, &topics, &mdi);
+-        if (err)
++        if (err) {
++                reply->rkbuf_err = err;
+                 goto err;
++        }
+ 
+         rko_result = rd_kafka_admin_result_new(rko_req);
+         rd_list_init(&rko_result->rko_u.admin_result.results, 1,

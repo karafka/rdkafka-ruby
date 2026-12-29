@@ -22,6 +22,7 @@ class MockCluster
   # are tracked
   API_KEYS = {
     produce: 0,
+    fetch: 1,
     list_offsets: 2,
     metadata: 3,
     offset_commit: 8,
@@ -53,6 +54,11 @@ class MockCluster
     attach_function :rd_kafka_mock_cluster_destroy, %i[pointer], :void
     attach_function :rd_kafka_mock_cluster_bootstraps, %i[pointer], :string
     attach_function :rd_kafka_mock_topic_create, %i[pointer string int int], :int
+    attach_function :rd_kafka_mock_broker_remove_from_metadata, %i[pointer int32], :int
+    attach_function :rd_kafka_mock_broker_add, %i[pointer int32], :int
+    attach_function :rd_kafka_mock_partition_set_leader, %i[pointer string int32 int32], :int
+    attach_function :rd_kafka_mock_set_controller_id, %i[pointer int32], :void
+    attach_function :rd_kafka_mock_set_apiversion, %i[pointer int16 int16 int16], :int
     attach_function :rd_kafka_mock_push_request_errors_array, %i[pointer int16 size_t pointer], :void
     attach_function(
       :rd_kafka_mock_broker_push_request_error_rtts,
@@ -102,6 +108,67 @@ class MockCluster
   def create_topic(topic_name, partition_count, replication_factor = 1)
     response = Bindings.rd_kafka_mock_topic_create(
       @cluster, topic_name, partition_count, replication_factor
+    )
+
+    raise Rdkafka::RdkafkaError.new(response) unless response.zero?
+  end
+
+  # Limits the versions of an API that the cluster supports. Call it before the clients connect.
+  #
+  # @param api [Symbol] request API, a key of `API_KEYS`
+  # @param max_version [Integer] highest supported version
+  # @raise [KeyError] when the API is unknown
+  # @raise [Rdkafka::RdkafkaError] when the limit cannot be set
+  def limit_api_version(api, max_version)
+    response = Bindings.rd_kafka_mock_set_apiversion(@cluster, API_KEYS.fetch(api), 0, max_version)
+
+    raise Rdkafka::RdkafkaError.new(response) unless response.zero?
+  end
+
+  # Sets the controller. The default controller id matches no broker, so clients never send the
+  # admin requests that go to the controller.
+  #
+  # @param broker_id [Integer] id of the new controller
+  def controller_id=(broker_id)
+    Bindings.rd_kafka_mock_set_controller_id(@cluster, broker_id)
+  end
+
+  # Leaves a broker out of the Metadata responses. It keeps its connections and still answers
+  # requests, but leads no partition.
+  #
+  # When no broker is left, the partitions have no leader and librdkafka 2.16.0 crashes on a Fetch
+  # request of version 12 or higher: call `limit_api_version(:fetch, 11)` first.
+  #
+  # @param broker_id [Integer] id of the broker to leave out
+  # @raise [Rdkafka::RdkafkaError] when the cluster has no such broker
+  def remove_broker_from_metadata(broker_id)
+    response = Bindings.rd_kafka_mock_broker_remove_from_metadata(@cluster, broker_id)
+
+    raise Rdkafka::RdkafkaError.new(response) unless response.zero?
+  end
+
+  # Adds a broker with the next free id
+  #
+  # @return [Integer] id of the new broker
+  # @raise [Rdkafka::RdkafkaError] when the broker cannot be added
+  def add_broker
+    response = Bindings.rd_kafka_mock_broker_add(@cluster, @broker_count + 1)
+
+    raise Rdkafka::RdkafkaError.new(response) unless response.zero?
+
+    @broker_count += 1
+  end
+
+  # Makes a broker the leader of a partition. A partition that lost all its replicas gets no
+  # leader from `#add_broker`, so it needs this call.
+  #
+  # @param topic_name [String] name of the topic
+  # @param partition [Integer] partition to move
+  # @param broker_id [Integer] id of the new leader
+  # @raise [Rdkafka::RdkafkaError] when the partition or the broker does not exist
+  def move_partition_leader(topic_name, partition, broker_id)
+    response = Bindings.rd_kafka_mock_partition_set_leader(
+      @cluster, topic_name, partition, broker_id
     )
 
     raise Rdkafka::RdkafkaError.new(response) unless response.zero?

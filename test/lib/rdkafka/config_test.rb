@@ -45,26 +45,44 @@ describe Rdkafka::Config do
 
         pid = fork do
           reader.close
-          log = StringIO.new
-          described_class.logger = Logger.new(log)
-          # Drop whatever the parent had queued so only the child's own librdkafka logs count
-          described_class.log_queue.clear
-          producer = rdkafka_producer_config(debug: "all").producer
-          producer.close
-          # Bounded wait for the restarted logger thread to write a line: a loaded runner can
-          # need well over a second for the first one
-          deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 30
-          until log.string != "" || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
-            sleep(0.05)
+          ok = false
+          begin
+            log = StringIO.new
+            described_class.logger = Logger.new(log)
+            # Drop whatever the parent had queued so only the child's own librdkafka logs count
+            described_class.log_queue.clear
+            producer = rdkafka_producer_config(debug: "all").producer
+            producer.close
+            # Bounded wait for the restarted logger thread to write a line: a loaded runner can
+            # need well over a second for the first one
+            deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 30
+            until log.string != "" || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+              sleep(0.05)
+            end
+            writer.write(log.string)
+            ok = true
+          rescue => e
+            # exit! ends the process before Ruby prints the exception: show it here
+            $stderr.puts(e.full_message)
+          ensure
+            writer.close
+            # Never run the parent's Minitest at_exit hooks in the child, whatever happened
+            exit!(ok ? 0 : 1)
           end
-          writer.write(log.string)
-          writer.close
-          exit!(0)
         end
 
         writer.close
-        output = reader.read
-        _, status = Process.waitpid2(pid)
+        begin
+          output = reader.read
+          _, status = Process.waitpid2(pid)
+        ensure
+          reader.close
+          # A hung child must not outlive the test: kill and reap it unless already reaped
+          if status.nil?
+            Process.kill(:KILL, pid)
+            Process.waitpid(pid)
+          end
+        end
 
         assert_predicate(status, :success?)
         assert_includes(output, "rdkafka:", "the logger thread wrote no librdkafka log in the child")

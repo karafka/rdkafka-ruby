@@ -20,6 +20,7 @@
 require "rdkafka"
 require "securerandom"
 require_relative "support/wait_for_topic"
+require_relative "support/testing"
 
 $stdout.sync = true
 
@@ -59,7 +60,7 @@ begin
   consumer.subscribe(TOPIC)
   wait_for_assignment(consumer)
 
-  consumer.instance_variable_get(:@native_kafka).with_inner do |inner|
+  consumer.with_inner do |inner|
     Rdkafka::Bindings.rd_kafka_consumer_close(inner)
   end
 

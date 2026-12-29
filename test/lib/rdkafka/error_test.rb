@@ -243,7 +243,7 @@ describe Rdkafka::RdkafkaError do
       assert_equal(Rdkafka::Bindings::RD_KAFKA_RESP_ERR_NO_ERROR, result)
 
       # Build error from fatal error state
-      producer.instance_variable_get(:@native_kafka).with_inner do |inner|
+      producer.with_inner do |inner|
         error = described_class.build_fatal(inner)
 
         assert_kind_of(described_class, error)
@@ -258,7 +258,7 @@ describe Rdkafka::RdkafkaError do
 
     it "uses fallback when no fatal error is present" do
       # Call build_fatal on a producer without a fatal error
-      producer.instance_variable_get(:@native_kafka).with_inner do |inner|
+      producer.with_inner do |inner|
         error = described_class.build_fatal(
           inner,
           fallback_error_code: 999,
@@ -287,7 +287,7 @@ describe Rdkafka::RdkafkaError do
       producer.trigger_test_fatal_error(error_code, "Test fatal error for validate!")
 
       error = assert_raises(described_class) do
-        producer.instance_variable_get(:@native_kafka).with_inner do |inner|
+        producer.with_inner do |inner|
           described_class.validate!(-150, client_ptr: inner)
         end
       end
@@ -324,7 +324,7 @@ describe Rdkafka::RdkafkaError do
 
     it "handles non-fatal errors normally with client_ptr" do
       error = assert_raises(described_class) do
-        producer.instance_variable_get(:@native_kafka).with_inner do |inner|
+        producer.with_inner do |inner|
           described_class.validate!(10, "Test prefix", client_ptr: inner)
         end
       end
@@ -336,7 +336,7 @@ describe Rdkafka::RdkafkaError do
     end
 
     it "returns false when no error (with client_ptr)" do
-      result = producer.instance_variable_get(:@native_kafka).with_inner do |inner|
+      result = producer.with_inner do |inner|
         described_class.validate!(Rdkafka::Bindings::RD_KAFKA_RESP_ERR_NO_ERROR, client_ptr: inner)
       end
 

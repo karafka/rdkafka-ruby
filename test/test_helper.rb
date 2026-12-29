@@ -37,8 +37,10 @@ require "timeout"
 require "securerandom"
 require "digest"
 
-# Include testing utilities for Producer in test environment
+# Include testing utilities for clients in test environment
 Rdkafka::Producer.include(Rdkafka::Testing)
+Rdkafka::Consumer.include(Rdkafka::Testing)
+Rdkafka::Admin.include(Rdkafka::Testing)
 
 require_relative "support/kafka_config_helpers"
 require_relative "support/kafka_wait_helpers"

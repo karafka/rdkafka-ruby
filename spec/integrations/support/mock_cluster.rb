@@ -2,6 +2,7 @@
 
 require "rdkafka"
 require "socket"
+require_relative "testing"
 
 # librdkafka's in-process mock cluster, for integration specs that need broker behaviour a real
 # broker does not produce on request, such as injected request errors or corrupted records. Needs
@@ -88,7 +89,7 @@ class MockCluster
     @broker_count = broker_count
     # librdkafka needs a client to host the mock cluster
     @host = Rdkafka::Config.new.producer
-    @cluster = @host.instance_variable_get(:@native_kafka).with_inner do |inner|
+    @cluster = @host.with_inner do |inner|
       Bindings.rd_kafka_mock_cluster_new(inner, broker_count)
     end
     @bootstrap_servers = Bindings.rd_kafka_mock_cluster_bootstraps(@cluster)

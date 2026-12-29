@@ -738,18 +738,17 @@ describe Rdkafka::Consumer do
     end
 
     context "when closing the native consumer fails" do
-      let(:native_kafka) { consumer.instance_variable_get(:@native_kafka) }
       let(:close_errors) { [] }
 
       before do
         Rdkafka::Config.error_callback = lambda do |error|
           next unless error.broker_message == "Consumer close failed"
 
-          close_errors << { error: error, native_closed: native_kafka.closed? }
+          close_errors << { error: error, native_closed: consumer.closed? }
         end
 
         # A second rd_kafka_consumer_close fails with "Consumer already closed"
-        native_kafka.with_inner do |inner|
+        consumer.with_inner do |inner|
           Rdkafka::Bindings.rd_kafka_consumer_close(inner)
         end
       end

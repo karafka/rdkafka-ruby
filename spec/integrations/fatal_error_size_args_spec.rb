@@ -19,9 +19,7 @@
 # - 1: a call returned an unexpected result
 
 require "rdkafka"
-require "rdkafka/producer/testing"
-
-Rdkafka::Producer.include(Rdkafka::Testing)
+require_relative "support/testing"
 
 $stdout.sync = true
 

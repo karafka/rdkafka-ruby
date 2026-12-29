@@ -16,11 +16,8 @@
 # - 1: Test failures
 
 require "rdkafka"
-require "rdkafka/producer/testing"
 require "securerandom"
-
-# Include testing utilities for Producer in test environment
-Rdkafka::Producer.include(Rdkafka::Testing)
+require_relative "support/testing"
 
 $stdout.sync = true
 

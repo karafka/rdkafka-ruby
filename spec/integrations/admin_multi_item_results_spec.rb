@@ -17,6 +17,7 @@
 
 require "rdkafka"
 require "securerandom"
+require_relative "support/testing"
 
 $stdout.sync = true
 
@@ -47,23 +48,22 @@ captured = {}
 end
 
 admin = Rdkafka::Config.new("bootstrap.servers": "localhost:9092").admin
-native_kafka = admin.instance_variable_get(:@native_kafka)
 
 # Enqueues a multi-item request the way the single-item `Admin` methods do and waits for it
-def dispatch(native_kafka, handle_class, operation, items)
+def dispatch(admin, handle_class, operation, items)
   items_ptr = FFI::MemoryPointer.new(:pointer, items.size)
   items_ptr.write_array_of_pointer(items)
 
-  queue_ptr = native_kafka.with_inner { |inner| Bindings.rd_kafka_queue_get_background(inner) }
+  queue_ptr = admin.with_inner { |inner| Bindings.rd_kafka_queue_get_background(inner) }
   handle = handle_class.new
   handle[:pending] = true
   handle[:response] = Bindings::RD_KAFKA_PARTITION_UA
   handle_class.register(handle)
 
-  options_ptr = native_kafka.with_inner { |inner| Bindings.rd_kafka_AdminOptions_new(inner, operation) }
+  options_ptr = admin.with_inner { |inner| Bindings.rd_kafka_AdminOptions_new(inner, operation) }
   Bindings.rd_kafka_AdminOptions_set_opaque(options_ptr, handle.to_ptr)
 
-  native_kafka.with_inner do |inner|
+  admin.with_inner do |inner|
     yield(inner, items_ptr, items.size, options_ptr, queue_ptr)
   end
 
@@ -111,21 +111,21 @@ groups = Array.new(2) { "it-multi-item-#{SecureRandom.hex(6)}" }
 new_topics = topics.map do |topic|
   Bindings.rd_kafka_NewTopic_new(FFI::MemoryPointer.from_string(topic), 1, 1, FFI::MemoryPointer.new(256), 256)
 end
-dispatch(native_kafka, Rdkafka::Admin::CreateTopicHandle, Bindings::RD_KAFKA_ADMIN_OP_CREATETOPICS, new_topics) do |*args|
+dispatch(admin, Rdkafka::Admin::CreateTopicHandle, Bindings::RD_KAFKA_ADMIN_OP_CREATETOPICS, new_topics) do |*args|
   Bindings.rd_kafka_CreateTopics(*args)
 end
 new_topics.each { |topic| Bindings.rd_kafka_NewTopic_destroy(topic) }
 check.call("CreateTopics result names", captured[:create_topic_results_from_array], topics)
 
 delete_groups = groups.map { |group| Bindings.rd_kafka_DeleteGroup_new(FFI::MemoryPointer.from_string(group)) }
-dispatch(native_kafka, Rdkafka::Admin::DeleteGroupsHandle, Bindings::RD_KAFKA_ADMIN_OP_DELETEGROUPS, delete_groups) do |*args|
+dispatch(admin, Rdkafka::Admin::DeleteGroupsHandle, Bindings::RD_KAFKA_ADMIN_OP_DELETEGROUPS, delete_groups) do |*args|
   Bindings.rd_kafka_DeleteGroups(*args)
 end
 delete_groups.each { |group| Bindings.rd_kafka_DeleteGroup_destroy(group) }
 check.call("DeleteGroups result names", captured[:create_group_results_from_array], groups)
 
 bindings = topics.map { |topic| acl_binding(topic) }
-dispatch(native_kafka, Rdkafka::Admin::CreateAclHandle, Bindings::RD_KAFKA_ADMIN_OP_CREATEACLS, bindings) do |*args|
+dispatch(admin, Rdkafka::Admin::CreateAclHandle, Bindings::RD_KAFKA_ADMIN_OP_CREATEACLS, bindings) do |*args|
   Bindings.rd_kafka_CreateAcls(*args)
 end
 bindings.each { |binding| Bindings.rd_kafka_AclBinding_destroy(binding) }
@@ -136,7 +136,7 @@ check.call(
 )
 
 filters = topics.map { |topic| acl_binding(topic, filter: true) }
-dispatch(native_kafka, Rdkafka::Admin::DeleteAclHandle, Bindings::RD_KAFKA_ADMIN_OP_DELETEACLS, filters) do |*args|
+dispatch(admin, Rdkafka::Admin::DeleteAclHandle, Bindings::RD_KAFKA_ADMIN_OP_DELETEACLS, filters) do |*args|
   Bindings.rd_kafka_DeleteAcls(*args)
 end
 filters.each { |filter| Bindings.rd_kafka_AclBinding_destroy(filter) }

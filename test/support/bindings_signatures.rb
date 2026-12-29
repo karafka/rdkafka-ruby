@@ -40,6 +40,7 @@ module BindingsSignatures
       converter = type.converter
 
       case converter
+      when Rdkafka::Bindings::CheckedInt32.singleton_class then type_name(converter.native_type)
       when FFI::Enum then "enum:#{converter.tag}"
       when FFI::StructByReference then "struct_by_ref:#{converter.struct_class.name.split("::").last}"
       else raise ArgumentError, "Unknown mapped FFI type: #{converter.inspect}"

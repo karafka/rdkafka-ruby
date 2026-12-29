@@ -62,6 +62,38 @@ describe Rdkafka::Producer do
     end
   end
 
+  describe "#produce with a partition number" do
+    [2**31, 2**32 + 1, 2**33, -2**32].each do |partition|
+      it "raises RangeError for #{partition} without registering a delivery handle" do
+        Rdkafka::Producer::DeliveryHandle.expects(:register).never
+
+        error = assert_raises(RangeError) do
+          producer.produce(topic: topic, payload: "payload", partition: partition)
+        end
+
+        assert_equal("#{partition} does not fit in a 32-bit integer", error.message)
+      end
+    end
+
+    it "lets librdkafka pick the partition for nil and -1" do
+      [nil, -1].each do |partition|
+        report = producer.produce(topic: topic, payload: "payload", partition: partition).wait
+
+        assert_includes(0..2, report.partition)
+      end
+    end
+
+    it "converts a Float and an object with #to_int" do
+      convertible = stub(to_int: 1)
+
+      [1.9, convertible].each do |partition|
+        report = producer.produce(topic: topic, payload: "payload", partition: partition).wait
+
+        assert_equal(1, report.partition)
+      end
+    end
+  end
+
   describe "#produce with topic config alterations" do
     context "when config is not valid" do
       it "expect to raise error" do

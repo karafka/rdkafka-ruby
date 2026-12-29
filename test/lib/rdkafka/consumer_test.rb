@@ -305,6 +305,21 @@ describe Rdkafka::Consumer do
       end
     end
 
+    [2**31, 2**32 + 1, 2**33, -2**32].each do |partition|
+      it "raises RangeError for partition #{partition} and destroys the native topic" do
+        real_destroy = Rdkafka::Bindings.method(:rd_kafka_topic_destroy)
+        destroyed = []
+        Rdkafka::Bindings.stubs(:rd_kafka_topic_destroy).with { |native_topic| destroyed << native_topic }
+
+        error = assert_raises(RangeError) { consumer.seek_by(topic, partition, offset) }
+
+        assert_equal("#{partition} does not fit in a 32-bit integer", error.message)
+        assert_equal(1, destroyed.size)
+      ensure
+        destroyed&.each { |native_topic| real_destroy.call(native_topic) }
+      end
+    end
+
     it "raises an error when the topic name is longer than librdkafka accepts" do
       Rdkafka::Bindings.expects(:rd_kafka_seek).never
       error = assert_raises(Rdkafka::RdkafkaError) do
@@ -1105,6 +1120,32 @@ describe Rdkafka::Consumer do
     end
   end
 
+  describe "calls with a partition that does not fit in 32 bits" do
+    let(:partition) { 2**33 }
+    let(:consumed_message) { OpenStruct.new(topic: "topic", partition: partition, offset: 0) }
+    let(:list) do
+      Rdkafka::Consumer::TopicPartitionList.new.tap do |list|
+        list.add_topic_and_partitions_with_offsets("topic", 0 => 1, partition => 1)
+      end
+    end
+
+    %i[assign pause resume commit committed position offsets_for_times lag].each do |method_name|
+      it "raises RangeError from ##{method_name}" do
+        error = assert_raises(RangeError) { consumer.public_send(method_name, list) }
+
+        assert_equal("#{partition} does not fit in a 32-bit integer", error.message)
+      end
+    end
+
+    %i[seek store_offset].each do |method_name|
+      it "raises RangeError from ##{method_name}" do
+        error = assert_raises(RangeError) { consumer.public_send(method_name, consumed_message) }
+
+        assert_equal("#{partition} does not fit in a 32-bit integer", error.message)
+      end
+    end
+  end
+
   describe "#query_watermark_offsets" do
     it "returns the watermark offsets" do
       # Make sure there's a message
@@ -1119,6 +1160,14 @@ describe Rdkafka::Consumer do
 
       assert_equal(0, low)
       assert_operator(high, :>, 0)
+    end
+
+    [2**31, 2**32 + 1, 2**33, -2**32].each do |partition|
+      it "raises RangeError for partition #{partition}" do
+        error = assert_raises(RangeError) { consumer.query_watermark_offsets(topic, partition, 5000) }
+
+        assert_equal("#{partition} does not fit in a 32-bit integer", error.message)
+      end
     end
 
     it "raises an error when querying offsets fails" do

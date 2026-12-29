@@ -895,15 +895,28 @@ describe Rdkafka::Admin do
     end
   end
 
-  # Each raises while the native list is being filled, after a valid first entry. 2**70 does not fit
-  # any native integer: JRuby truncates a smaller out of range partition instead of raising.
+  # Each raises while the native list is being filled, after a valid first entry
   rejected_specs = {
     "a Symbol topic" => [TypeError, { "topic" => [{ partition: 0, offset: 1 }], :topic => [{ partition: 1, offset: 2 }] }],
     "a topic with a NUL byte" => [ArgumentError, { "topic" => [{ partition: 0, offset: 1 }], "to\0pic" => [{ partition: 1, offset: 2 }] }],
     "a nil partition" => [TypeError, { "topic" => [{ partition: 0, offset: 1 }, { partition: nil, offset: 2 }] }],
-    "a too large partition" => [RangeError, { "topic" => [{ partition: 0, offset: 1 }, { partition: 2**70, offset: 2 }] }],
+    "partition 2**33" => [RangeError, { "topic" => [{ partition: 0, offset: 1 }, { partition: 2**33, offset: 2 }] }],
+    "partition 2**32 + 1" => [RangeError, { "topic" => [{ partition: 0, offset: 1 }, { partition: 2**32 + 1, offset: 2 }] }],
     "a too large offset" => [RangeError, { "topic" => [{ partition: 0, offset: 1 }, { partition: 1, offset: 2**70 }] }]
   }
+
+  %i[alter_consumer_group_offsets delete_consumer_group_offsets].each do |method_name|
+    describe "##{method_name}" do
+      it "raises RangeError when a partition does not fit in 32 bits" do
+        list = Rdkafka::Consumer::TopicPartitionList.new
+        list.add_topic_and_partitions_with_offsets("topic", 0 => 1, 2**33 => 1)
+
+        error = assert_raises(RangeError) { admin.public_send(method_name, "group", list) }
+
+        assert_equal("#{2**33} does not fit in a 32-bit integer", error.message)
+      end
+    end
+  end
 
   describe "#list_offsets" do
     context "when an offset specification is invalid" do

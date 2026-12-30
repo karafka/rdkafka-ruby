@@ -61,21 +61,21 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - ruby: '4.1.0-preview1'
-            alpine_version: '3.24'
+          - ruby: '4.1'
+            alpine_version: '3.25'
           - ruby: '4.0'
             alpine_version: '3.22'
           - ruby: '4.0'
-            alpine_version: '3.24'
+            alpine_version: '3.25'
           - ruby: '3.3'
             alpine_version: '3.22'
           - ruby: '3.3'
-            alpine_version: '3.24'
+            alpine_version: '3.25'
           - ruby: '3.4'
             alpine_version: '3.22'
             coverage: 'true'
           - ruby: '3.4'
-            alpine_version: '3.24'
+            alpine_version: '3.25'
             coverage: 'true'
     steps:
       - name: Disable needrestart
@@ -85,10 +85,6 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Remove Gemfile.lock for Ruby preview
-        if: contains(matrix.ruby, 'preview')
-        run: rm -f Gemfile.lock
-
       - name: Start Kafka with Docker Compose
         run: |
           for attempt in 1 2 3 4 5; do
@@ -153,7 +149,7 @@ jobs:
             -v "${{ github.workspace }}:/workspace" \
             -w /workspace \
             -e CI=true \
-            alpine:3.24@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6 \
+            alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc \
             sh -c '
               apk add --no-cache git curl ca-certificates build-base linux-headers \
                 pkgconf perl autoconf automake libtool bison flex file bash wget zstd-dev \
@@ -181,7 +177,7 @@ jobs:
       fail-fast: false
       matrix:
         ruby:
-          - '4.1.0-preview1'
+          - '4.1'
           - '4.0'
           - '3.4'
           - '3.3'
@@ -196,10 +192,6 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Remove Gemfile.lock for Ruby preview
-        if: contains(matrix.ruby, 'preview')
-        run: rm -f Gemfile.lock
-
       - name: Download precompiled library
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:

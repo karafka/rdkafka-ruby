@@ -61,7 +61,7 @@ describe Rdkafka::Config do
             end
             writer.write(log.string)
             ok = true
-          rescue => e
+          rescue Exception => e
             # exit! ends the process before Ruby prints the exception: show it here
             $stderr.puts(e.full_message)
           ensure

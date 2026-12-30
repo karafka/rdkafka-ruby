@@ -61,6 +61,7 @@ Lint/RescueException:
     # The fork tests rescue Exception to print the child's error - including one that is not a
     # StandardError - so it is visible: Ruby does not print a caught exception
     - test/lib/rdkafka/admin_test.rb
+    - test/lib/rdkafka/config_test.rb
     - test/lib/rdkafka/producer_test.rb
 
 # Security

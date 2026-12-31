@@ -407,6 +407,7 @@ module Rdkafka
     #   producing this message
     #
     # @raise [RdkafkaError] When adding the message to rdkafka's queue failed
+    # @raise [RangeError] When the partition does not fit in a 32-bit integer
     def produce(
       topic:,
       payload: nil,
@@ -468,6 +469,8 @@ module Rdkafka
       # If partition is nil, use RD_KAFKA_PARTITION_UA to let librdafka set the partition randomly or
       # based on the key when present.
       partition ||= Rdkafka::Bindings::RD_KAFKA_PARTITION_UA
+      # A variadic call does not go through the checked type
+      Rdkafka::Bindings::CheckedInt32.to_native(partition)
 
       # If timestamp is nil use 0 and let Kafka set one. If an integer or time use it.
       raw_timestamp = if timestamp.nil?

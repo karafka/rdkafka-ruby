@@ -30,6 +30,7 @@ module Rdkafka
       #
       # @raise [ClosedAdminError, ClosedConsumerError] when the client is closed
       # @raise [ConfigError] when the background queue is unavailable
+      # @raise [RangeError] when a partition does not fit in a 32-bit integer
       #
       # @example Query earliest and latest offsets
       #   handle = client.list_offsets(

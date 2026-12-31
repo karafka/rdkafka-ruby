@@ -61,7 +61,7 @@ describe Rdkafka::Config do
             end
             writer.write(log.string)
             ok = true
-          rescue => e
+          rescue Exception => e
             # exit! ends the process before Ruby prints the exception: show it here
             $stderr.puts(e.full_message)
           ensure
@@ -79,8 +79,12 @@ describe Rdkafka::Config do
           reader.close
           # A hung child must not outlive the test: kill and reap it unless already reaped
           if status.nil?
-            Process.kill(:KILL, pid)
-            Process.waitpid(pid)
+            begin
+              Process.kill(:KILL, pid)
+              Process.waitpid(pid)
+            rescue Errno::ESRCH
+              # the timeout landed after waitpid2 reaped the child but before status was set
+            end
           end
         end
 

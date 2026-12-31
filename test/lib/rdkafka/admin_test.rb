@@ -2589,12 +2589,36 @@ describe Rdkafka::Admin do
       it "expect to be able to create topics and run other admin operations without hanging" do
         # If the FFI issue is not mitigated, this will hang forever
         pid = fork do
-          admin
-            .create_topic(topic_name, topic_partition_count, topic_replication_factor)
-            .wait
+          ok = false
+          begin
+            admin
+              .create_topic(topic_name, topic_partition_count, topic_replication_factor)
+              .wait
+            ok = true
+          rescue Exception => e
+            # exit! ends the process before Ruby prints the exception: show it here
+            $stderr.puts(e.full_message)
+          ensure
+            # Never run the parent's Minitest at_exit hooks in the child, whatever happened
+            exit!(ok ? 0 : 1)
+          end
         end
 
-        Process.wait(pid)
+        begin
+          _, status = Process.waitpid2(pid)
+        ensure
+          # A hung child must not outlive the test: kill and reap it unless already reaped
+          if status.nil?
+            begin
+              Process.kill(:KILL, pid)
+              Process.waitpid(pid)
+            rescue Errno::ESRCH
+              # the timeout landed after waitpid2 reaped the child but before status was set
+            end
+          end
+        end
+
+        assert_predicate(status, :success?)
       end
     end
   end

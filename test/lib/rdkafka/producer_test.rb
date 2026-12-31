@@ -681,40 +681,64 @@ describe Rdkafka::Producer do
 
     pid = fork do
       reader.close
+      ok = false
+      begin
+        # Avoid sharing the client between processes.
+        producer = rdkafka_producer_config.producer
 
-      # Avoid sharing the client between processes.
-      producer = rdkafka_producer_config.producer
+        handle = producer.produce(
+          topic: fork_topic,
+          payload: "payload-forked",
+          key: "key-forked"
+        )
 
-      handle = producer.produce(
-        topic: fork_topic,
-        payload: "payload-forked",
-        key: "key-forked"
-      )
+        report = handle.wait(max_wait_timeout_ms: 30_000)
 
-      report = handle.wait(max_wait_timeout_ms: 30_000)
+        report_json = JSON.generate(
+          "partition" => report.partition,
+          "offset" => report.offset,
+          "topic_name" => report.topic_name
+        )
 
-      report_json = JSON.generate(
-        "partition" => report.partition,
-        "offset" => report.offset,
-        "topic_name" => report.topic_name
-      )
-
-      writer.write(report_json)
-      writer.close
-      producer.flush
-      producer.close
+        writer.write(report_json)
+        producer.flush
+        producer.close
+        ok = true
+      rescue Exception => e
+        # exit! ends the process before Ruby prints the exception: show it here
+        $stderr.puts(e.full_message)
+      ensure
+        writer.close
+        # Never run the parent's Minitest at_exit hooks in the child, whatever happened
+        exit!(ok ? 0 : 1)
+      end
     end
-    Process.wait(pid)
 
     writer.close
-    report_hash = JSON.parse(reader.read)
+    begin
+      report_json = reader.read
+      _, status = Process.waitpid2(pid)
+    ensure
+      reader.close
+      # A hung child must not outlive the test: kill and reap it unless already reaped
+      if status.nil?
+        begin
+          Process.kill(:KILL, pid)
+          Process.waitpid(pid)
+        rescue Errno::ESRCH
+          # the timeout landed after waitpid2 reaped the child but before status was set
+        end
+      end
+    end
+
+    assert_predicate(status, :success?)
+
+    report_hash = JSON.parse(report_json)
     report = Rdkafka::Producer::DeliveryReport.new(
       report_hash["partition"],
       report_hash["offset"],
       report_hash["topic_name"]
     )
-
-    reader.close
 
     # Consume message and verify its content
     message = wait_for_message(
@@ -739,14 +763,36 @@ describe Rdkafka::Producer do
     producer # force creation in the parent so the child inherits a live, open handle
 
     pid = fork do
-      # In the child the inherited handle belongs to another process. Exit 0 only when it both
-      # reports closed and its #close leaves it closed without destroying the native handle.
-      inherited_reports_closed = producer.closed?
-      producer.close
-      exit((inherited_reports_closed && producer.closed?) ? 0 : 1)
+      ok = false
+      begin
+        # In the child the inherited handle belongs to another process. Exit 0 only when it both
+        # reports closed and its #close leaves it closed without destroying the native handle.
+        inherited_reports_closed = producer.closed?
+        producer.close
+        ok = inherited_reports_closed && producer.closed?
+      rescue Exception => e
+        # caught here to set the exit code, so print it: Ruby does not print a caught exception
+        $stderr.puts(e.full_message)
+      ensure
+        # exit, not exit!: the inherited handle's finalizer must run - it is the guard this test
+        # checks. Minitest's at_exit hook returns at once in a forked child, so this is no rerun
+        exit(ok ? 0 : 1)
+      end
     end
 
-    _, status = Process.wait2(pid)
+    begin
+      _, status = Process.waitpid2(pid)
+    ensure
+      # A hung child must not outlive the test: kill and reap it unless already reaped
+      if status.nil?
+        begin
+          Process.kill(:KILL, pid)
+          Process.waitpid(pid)
+        rescue Errno::ESRCH
+          # the timeout landed after waitpid2 reaped the child but before status was set
+        end
+      end
+    end
 
     assert_same(false, status.signaled?) # a SIGSEGV here would mean the guard let the child destroy the handle
     assert_equal(0, status.exitstatus)

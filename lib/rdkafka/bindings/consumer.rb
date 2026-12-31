@@ -26,7 +26,7 @@ module Rdkafka
     attach_function :rd_kafka_offsets_store, [:pointer, :pointer], :int, blocking: true
     attach_function :rd_kafka_pause_partitions, [:pointer, :pointer], :int, blocking: true
     attach_function :rd_kafka_resume_partitions, [:pointer, :pointer], :int, blocking: true
-    attach_function :rd_kafka_seek, [:pointer, :int32, :int64, :int], :int, blocking: true
+    attach_function :rd_kafka_seek, [:pointer, CheckedInt32, :int64, :int], :int, blocking: true
     attach_function :rd_kafka_offsets_for_times, [:pointer, :pointer, :int], :int, blocking: true
     attach_function :rd_kafka_position, [:pointer, :pointer], :int, blocking: true
     # those two are used for eos support
@@ -132,6 +132,6 @@ module Rdkafka
 
     # Watermark offsets
 
-    attach_function :rd_kafka_query_watermark_offsets, [:pointer, :string, :int, :pointer, :pointer, :int], :int, blocking: true
+    attach_function :rd_kafka_query_watermark_offsets, [:pointer, :string, CheckedInt32, :pointer, :pointer, :int], :int, blocking: true
   end
 end

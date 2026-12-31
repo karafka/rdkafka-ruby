@@ -895,15 +895,28 @@ describe Rdkafka::Admin do
     end
   end
 
-  # Each raises while the native list is being filled, after a valid first entry. 2**70 does not fit
-  # any native integer: JRuby truncates a smaller out of range partition instead of raising.
+  # Each raises while the native list is being filled, after a valid first entry
   rejected_specs = {
     "a Symbol topic" => [TypeError, { "topic" => [{ partition: 0, offset: 1 }], :topic => [{ partition: 1, offset: 2 }] }],
     "a topic with a NUL byte" => [ArgumentError, { "topic" => [{ partition: 0, offset: 1 }], "to\0pic" => [{ partition: 1, offset: 2 }] }],
     "a nil partition" => [TypeError, { "topic" => [{ partition: 0, offset: 1 }, { partition: nil, offset: 2 }] }],
-    "a too large partition" => [RangeError, { "topic" => [{ partition: 0, offset: 1 }, { partition: 2**70, offset: 2 }] }],
+    "partition 2**33" => [RangeError, { "topic" => [{ partition: 0, offset: 1 }, { partition: 2**33, offset: 2 }] }],
+    "partition 2**32 + 1" => [RangeError, { "topic" => [{ partition: 0, offset: 1 }, { partition: 2**32 + 1, offset: 2 }] }],
     "a too large offset" => [RangeError, { "topic" => [{ partition: 0, offset: 1 }, { partition: 1, offset: 2**70 }] }]
   }
+
+  %i[alter_consumer_group_offsets delete_consumer_group_offsets].each do |method_name|
+    describe "##{method_name}" do
+      it "raises RangeError when a partition does not fit in 32 bits" do
+        list = Rdkafka::Consumer::TopicPartitionList.new
+        list.add_topic_and_partitions_with_offsets("topic", 0 => 1, 2**33 => 1)
+
+        error = assert_raises(RangeError) { admin.public_send(method_name, "group", list) }
+
+        assert_equal("#{2**33} does not fit in a 32-bit integer", error.message)
+      end
+    end
+  end
 
   describe "#list_offsets" do
     context "when an offset specification is invalid" do
@@ -2428,12 +2441,36 @@ describe Rdkafka::Admin do
       it "expect to be able to create topics and run other admin operations without hanging" do
         # If the FFI issue is not mitigated, this will hang forever
         pid = fork do
-          admin
-            .create_topic(topic_name, topic_partition_count, topic_replication_factor)
-            .wait
+          ok = false
+          begin
+            admin
+              .create_topic(topic_name, topic_partition_count, topic_replication_factor)
+              .wait
+            ok = true
+          rescue Exception => e
+            # exit! ends the process before Ruby prints the exception: show it here
+            $stderr.puts(e.full_message)
+          ensure
+            # Never run the parent's Minitest at_exit hooks in the child, whatever happened
+            exit!(ok ? 0 : 1)
+          end
         end
 
-        Process.wait(pid)
+        begin
+          _, status = Process.waitpid2(pid)
+        ensure
+          # A hung child must not outlive the test: kill and reap it unless already reaped
+          if status.nil?
+            begin
+              Process.kill(:KILL, pid)
+              Process.waitpid(pid)
+            rescue Errno::ESRCH
+              # the timeout landed after waitpid2 reaped the child but before status was set
+            end
+          end
+        end
+
+        assert_predicate(status, :success?)
       end
     end
   end

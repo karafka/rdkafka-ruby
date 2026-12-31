@@ -286,6 +286,7 @@ module Rdkafka
     # @param topic_partition_list [TopicPartitionList] partitions with the offsets to commit
     # @return [AlterConsumerGroupOffsetsHandle] handle that can be used to wait for the result
     # @raise [RdkafkaError] when altering the offsets fails
+    # @raise [RangeError] when a partition does not fit in a 32-bit integer
     def alter_consumer_group_offsets(group_id, topic_partition_list)
       closed_admin_check(__method__)
 
@@ -322,6 +323,7 @@ module Rdkafka
     # @param topic_partition_list [TopicPartitionList] partitions whose offsets to delete
     # @return [DeleteConsumerGroupOffsetsHandle] handle that can be used to wait for the result
     # @raise [RdkafkaError] when deleting the offsets fails
+    # @raise [RangeError] when a partition does not fit in a 32-bit integer
     def delete_consumer_group_offsets(group_id, topic_partition_list)
       closed_admin_check(__method__)
 
@@ -420,6 +422,7 @@ module Rdkafka
     #
     # @return [DeleteRecordsHandle] handle that can be used to wait for the result
     # @raise [RdkafkaError] when deleting records fails
+    # @raise [RangeError] when a partition does not fit in a 32-bit integer
     #
     # @example Delete all messages before offset 100 in one partition, and all data in another
     #   report = admin.delete_records(

@@ -275,6 +275,42 @@ describe Rdkafka::Consumer::TopicPartitionList do
       assert_equal(compare_list, native_list)
     end
 
+    it "keeps partitions at both ends of the 32-bit range" do
+      list = described_class.new
+      list.add_topic_and_partitions_with_offsets("topic", -2**31 => 1, 2**31 - 1 => 2)
+
+      tpl = list.to_native_tpl
+
+      assert_equal(list, described_class.from_native_tpl(tpl))
+    end
+
+    it "converts a Float and an object with #to_int to a partition number" do
+      convertible = stub(to_int: 2)
+      list = described_class.new
+      list.add_topic("topic", [1.9, convertible])
+
+      native_list = described_class.from_native_tpl(list.to_native_tpl)
+
+      assert_equal([1, 2], native_list.to_h.fetch("topic").map(&:partition))
+    end
+
+    it "destroys the native list when a later partition does not fit in 32 bits" do
+      real_destroy = Rdkafka::Bindings.method(:rd_kafka_topic_partition_list_destroy)
+      created = Rdkafka::Bindings.rd_kafka_topic_partition_list_new(2)
+
+      Rdkafka::Bindings.stubs(:rd_kafka_topic_partition_list_new).returns(created)
+      Rdkafka::Bindings
+        .expects(:rd_kafka_topic_partition_list_destroy)
+        .with { |tpl| tpl.address == created.address }
+
+      list = described_class.new
+      list.add_topic("topic", [0, 2**33])
+
+      assert_raises(RangeError) { list.to_native_tpl }
+    ensure
+      real_destroy&.call(created) if created
+    end
+
     it "destroys the native list when population fails partway" do
       # Keep a handle on the real destroy so the native list can still be released once the
       # stubbed call has been verified

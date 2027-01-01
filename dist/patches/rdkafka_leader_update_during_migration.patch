@@ -1,0 +1,43 @@
+# This patch is released under the 2-clause BSD license, same as librdkafka
+#
+# Upstream: https://github.com/confluentinc/librdkafka/pull/5593 (source change only,
+# without its unit tests)
+# Drop this patch once a librdkafka release has the fix.
+#
+--- librdkafka_2.16.0/src/rdkafka_topic.c
++++ librdkafka_2.16.0/src/rdkafka_topic.c
+@@ -767,7 +767,14 @@
+         }
+ 
+         if (rktp->rktp_broker) {
+-                if (rktp->rktp_broker == rkb) {
++                /* A migration to another broker may still be in flight
++                 * (rktp_next_broker): the partition only looks like it is
++                 * on the right broker, and returning here would let it
++                 * land on the wrong one while rktp_broker_id says
++                 * otherwise. */
++                if (rktp->rktp_broker == rkb &&
++                    (!rktp->rktp_next_broker ||
++                     rktp->rktp_next_broker == rkb)) {
+                         /* No change in broker */
+                         return 0;
+                 }
+@@ -878,12 +885,16 @@
+          * the flag to false here so the "not migrating away from
+          * preferred replica" branch is structurally unreachable on the
+          * share path, rather than depending on the runtime equality
+-         * happening to hold. */
++         * happening to hold.
++         * Only a partition deliberately delegated to a preferred replica
++         * (rktp_broker_id != leader) is fetching from a follower. A partition
++         * that ended up on another broker while rktp_broker_id already names
++         * the leader is misdelegated and must migrate. */
+         fetching_from_follower =
+             !RD_KAFKA_IS_SHARE_CONSUMER(rktp->rktp_rkt->rkt_rk) &&
+             leader != NULL && rktp->rktp_broker != NULL &&
+             rktp->rktp_broker->rkb_source != RD_KAFKA_INTERNAL &&
+-            rktp->rktp_broker != leader;
++            rktp->rktp_broker != leader && rktp->rktp_broker_id != leader_id;
+ 
+         if (fetching_from_follower && rktp->rktp_leader_id == leader_id) {
+                 rd_kafka_dbg(rktp->rktp_rkt->rkt_rk, TOPIC, "BROKER",

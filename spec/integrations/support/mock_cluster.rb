@@ -59,6 +59,16 @@ class MockCluster
     attach_function :rd_kafka_mock_partition_set_leader, %i[pointer string int32 int32], :int
     attach_function :rd_kafka_mock_set_controller_id, %i[pointer int32], :void
     attach_function :rd_kafka_mock_set_apiversion, %i[pointer int16 int16 int16], :int
+    attach_function(
+      :rd_kafka_mock_partition_push_leader_response,
+      %i[pointer string int int32 int32],
+      :int
+    )
+    attach_function(
+      :rd_kafka_mock_partition_set_follower,
+      %i[pointer string int32 int32],
+      :int
+    )
     attach_function :rd_kafka_mock_push_request_errors_array, %i[pointer int16 size_t pointer], :void
     attach_function(
       :rd_kafka_mock_broker_push_request_error_rtts,
@@ -68,6 +78,7 @@ class MockCluster
     attach_function :rd_kafka_mock_start_request_tracking, %i[pointer], :void
     attach_function :rd_kafka_mock_get_requests, %i[pointer pointer], :pointer
     attach_function :rd_kafka_mock_request_api_key, %i[pointer], :int16
+    attach_function :rd_kafka_mock_request_id, %i[pointer], :int32
     attach_function :rd_kafka_mock_request_timestamp, %i[pointer], :int64
     attach_function :rd_kafka_mock_request_destroy_array, %i[pointer size_t], :void
     attach_function :rd_kafka_mock_sharegroup_set_auto_offset_reset, %i[pointer int], :void
@@ -174,6 +185,37 @@ class MockCluster
     raise Rdkafka::RdkafkaError.new(response) unless response.zero?
   end
 
+  # Queues the leader that one of the next Metadata responses reports for a partition, in the
+  # order of the calls. The real leader of the partition does not change. A Fetch that fails on
+  # the partition takes a queued leader too.
+  #
+  # @param topic_name [String] name of the topic
+  # @param partition [Integer] partition number
+  # @param broker_id [Integer] id of the broker to report as the leader
+  # @param leader_epoch [Integer] leader epoch to report, 0 being the one of a new topic
+  # @raise [Rdkafka::RdkafkaError] when the response cannot be queued
+  def push_leader_response(topic_name, partition, broker_id, leader_epoch)
+    response = Bindings.rd_kafka_mock_partition_push_leader_response(
+      @cluster, topic_name, partition, broker_id, leader_epoch
+    )
+
+    raise Rdkafka::RdkafkaError.new(response) unless response.zero?
+  end
+
+  # Makes the leader of a partition send its consumers to a preferred replica
+  #
+  # @param topic_name [String] name of the topic
+  # @param partition [Integer] partition number
+  # @param broker_id [Integer] id of the broker to use as the preferred replica
+  # @raise [Rdkafka::RdkafkaError] when the preferred replica cannot be set
+  def set_preferred_replica(topic_name, partition, broker_id)
+    response = Bindings.rd_kafka_mock_partition_set_follower(
+      @cluster, topic_name, partition, broker_id
+    )
+
+    raise Rdkafka::RdkafkaError.new(response) unless response.zero?
+  end
+
   # Sets where share groups without acknowledged records start reading, for the existing and
   # the new share groups of the cluster
   #
@@ -222,7 +264,8 @@ class MockCluster
     end
   end
 
-  # Starts recording the requests the cluster receives, for `#request_timestamps`
+  # Starts recording the requests the cluster receives, for `#request_timestamps` and
+  # `#request_broker_ids`
   #
   # @return [void]
   def start_request_tracking
@@ -234,17 +277,15 @@ class MockCluster
   #   API, in the order the cluster received them
   # @raise [KeyError] when the API is unknown
   def request_timestamps(api)
-    api_key = API_KEYS.fetch(api)
-    count_ptr = FFI::MemoryPointer.new(:size_t)
-    requests_ptr = Bindings.rd_kafka_mock_get_requests(@cluster, count_ptr)
-    count = count_ptr.read(:size_t)
+    map_requests(api) { |request| Bindings.rd_kafka_mock_request_timestamp(request) }
+  end
 
-    requests_ptr
-      .read_array_of_pointer(count)
-      .select { |request| Bindings.rd_kafka_mock_request_api_key(request) == api_key }
-      .map { |request| Bindings.rd_kafka_mock_request_timestamp(request) }
-  ensure
-    Bindings.rd_kafka_mock_request_destroy_array(requests_ptr, count) if requests_ptr
+  # @param api [Symbol] request API, a key of `API_KEYS`
+  # @return [Array<Integer>] ids of the brokers that received the tracked requests of the given
+  #   API, in the order the cluster received them
+  # @raise [KeyError] when the API is unknown
+  def request_broker_ids(api)
+    map_requests(api) { |request| Bindings.rd_kafka_mock_request_id(request) }
   end
 
   # Appends a raw record batch to a partition as it is, with a Produce request sent to the first
@@ -311,5 +352,25 @@ class MockCluster
   def destroy
     Bindings.rd_kafka_mock_cluster_destroy(@cluster)
     @host.close
+  end
+
+  private
+
+  # @param api [Symbol] request API, a key of `API_KEYS`
+  # @yieldparam request [FFI::Pointer] tracked request, valid only inside the block
+  # @return [Array] block results, in the order the cluster received the requests
+  # @raise [KeyError] when the API is unknown
+  def map_requests(api)
+    api_key = API_KEYS.fetch(api)
+    count_ptr = FFI::MemoryPointer.new(:size_t)
+    requests_ptr = Bindings.rd_kafka_mock_get_requests(@cluster, count_ptr)
+    count = count_ptr.read(:size_t)
+
+    requests_ptr
+      .read_array_of_pointer(count)
+      .select { |request| Bindings.rd_kafka_mock_request_api_key(request) == api_key }
+      .map { |request| yield(request) }
+  ensure
+    Bindings.rd_kafka_mock_request_destroy_array(requests_ptr, count) if requests_ptr
   end
 end

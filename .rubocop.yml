@@ -78,6 +78,7 @@ Style/GlobalVars:
 Style/StderrPuts:
   Exclude:
     - test/lib/rdkafka/admin_test.rb
+    - test/lib/rdkafka/clients_test.rb
     - test/lib/rdkafka/config_test.rb
     - test/lib/rdkafka/producer_test.rb
 

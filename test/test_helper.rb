@@ -19,7 +19,8 @@ Warning.process do |warning|
   raise "Warning in your code: #{warning}"
 end
 
-unless ENV["CI"] == "true"
+# Coverage runs only on Ruby 4.1. The Gemfile does not install SimpleCov on other versions
+if ENV["CI"] != "true" && RUBY_ENGINE == "ruby" && RUBY_VERSION.start_with?("4.1.")
   require "simplecov"
   SimpleCov.start do
     command_name "Minitest"
